@@ -19,8 +19,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 body { overflow: hidden; }
 
 .lcars {
+  position: relative;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto auto 1fr auto;
   height: 100dvh;
   gap: 10px;
   padding: 10px;
@@ -55,12 +56,27 @@ body { overflow: hidden; }
 .panel-title b { color: var(--amber); font-size: 14px; letter-spacing: 1px; }
 
 #tactical { width: min(100%, 60vh); height: auto; aspect-ratio: 1; background: #05080f; border-radius: 10px; }
-.legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 11px; color: var(--muted); }
-.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: middle; }
-.legend .e { background: var(--blue); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.legend .k { background: var(--alert); transform: rotate(45deg); }
-.legend .b { border: 2px solid var(--amber); }
-.legend .s { background: var(--peach); border-radius: 50%; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend canvas.ico { width: 20px; height: 20px; }
+
+/* ---- objective bar ---- */
+.objective { background: #0a1120; border-radius: 10px; padding: 6px 14px; font-size: 12px; letter-spacing: .5px; color: var(--amber); font-weight: 600; }
+
+/* ---- title / briefing overlay ---- */
+.overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(2, 4, 10, 0.92); border-radius: 14px; }
+.overlay.show { display: flex; }
+.brief { max-width: 620px; padding: 32px; text-align: center; }
+.brief-badge { font-size: 34px; color: var(--amber); }
+.brief h1 { margin: 6px 0 0; font-size: 46px; letter-spacing: 10px; color: var(--amber); font-weight: 800; }
+.brief-sub { margin: 2px 0 18px; letter-spacing: 4px; color: var(--blue); font-size: 13px; }
+.brief-lede { color: var(--ink); line-height: 1.6; font-size: 14px; }
+.brief-objective { margin: 16px auto; padding: 10px 16px; max-width: 480px; background: #10192c; border-radius: 10px; color: var(--peach); }
+.brief-objective b { color: var(--amber); }
+.brief-how { text-align: left; max-width: 480px; margin: 10px auto 22px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.brief-how b { color: var(--ink); }
+.brief-begin { font: inherit; font-weight: 800; letter-spacing: 1px; font-size: 16px; padding: 12px 28px; border: none; border-radius: 12px 12px 4px 12px; background: var(--orange); color: #1a0f08; cursor: pointer; }
+.brief-begin:hover { background: var(--peach); }
 
 /* ---- systems ---- */
 .systems { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
