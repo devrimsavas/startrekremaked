@@ -4,6 +4,7 @@ import { drawChrome } from "../view/frame";
 import { LAYOUT, type Stage } from "../view/stage";
 import { Starfield } from "../view/starfield";
 import { drawObject, type ObjectKind } from "../render/tactical";
+import { drawContain, type GameImages } from "../assets/images";
 
 const GOLD = "#ff9f43";
 const WHITE = "#e8eeff";
@@ -41,6 +42,7 @@ export class Bridge {
     private readonly stage: Stage,
     private readonly star: Starfield,
     private readonly game: Game,
+    private readonly images: GameImages,
   ) {}
 
   private get s(): GameState {
@@ -195,6 +197,7 @@ export class Bridge {
     const v = LAYOUT.viewscreen;
     this.star.update(dt, speed);
     this.star.draw(this.stage.ctx, v, speed);
+    if (this.warpFx <= 0) this.drawViewscreenSubject(s, v);
     if (this.flash > 0) {
       this.stage.ctx.fillStyle = `rgba(255,120,120,${this.flash})`;
       this.stage.ctx.fillRect(v.x, v.y, v.w, v.h);
@@ -204,6 +207,28 @@ export class Bridge {
     this.drawStatus(s);
     this.drawSrs(s);
     this.drawLog();
+  }
+
+  /** What the main viewer shows: a starbase when docked, warbirds in a fight, else a nearby planet. */
+  private drawViewscreenSubject(s: GameState, v: { x: number; y: number; w: number; h: number }): void {
+    const ctx = this.stage.ctx;
+    if (s.docked) {
+      drawContain(ctx, this.images.starbase, v.x + v.w / 2, v.y + v.h / 2, v.w * 0.4, v.h * 0.92);
+      return;
+    }
+    const enemies = s.enemiesHere;
+    if (enemies > 0) {
+      const n = Math.min(enemies, 3);
+      for (let i = 0; i < n; i++) {
+        const t = n === 1 ? 0.5 : i / (n - 1);
+        const cx = v.x + v.w * (0.3 + 0.4 * t);
+        const cy = v.y + v.h * (0.44 + (i % 2) * 0.1);
+        drawContain(ctx, this.images.warbird, cx, cy, v.w * 0.32, v.h * 0.5);
+      }
+      return;
+    }
+    const hasPlanet = s.sectors.some((row) => row?.includes("planet"));
+    if (hasPlanet) drawContain(ctx, this.images.planet, v.x + v.w * 0.66, v.y + v.h * 0.52, v.w * 0.5, v.h * 0.92);
   }
 
   private drawStatus(s: GameState): void {

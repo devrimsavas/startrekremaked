@@ -2,7 +2,8 @@ import type { Game } from "../game";
 import { drawChrome } from "../view/frame";
 import { LAYOUT, type Stage } from "../view/stage";
 import { Starfield } from "../view/starfield";
-import { drawAdmiral, drawUFP } from "../view/sprites";
+import { drawUFP } from "../view/sprites";
+import { drawContain, type GameImages } from "../assets/images";
 
 const GREEN = "#7fe08a";
 const WHITE = "#e8eeff";
@@ -11,20 +12,23 @@ const CYAN = "#8fd0ff";
 export type IntroResult = "opened" | "ignored";
 
 /** The cinematic opening: Data announces a priority message, then Admiral Hamilton's briefing. */
-export async function runIntro(stage: Stage, star: Starfield, game: Game): Promise<IntroResult> {
+export async function runIntro(stage: Stage, star: Starfield, game: Game, images: GameImages): Promise<IntroResult> {
   let admiralShown = false;
   let lines: { text: string; color: string }[] = [];
   let typing: { full: string; shown: number } | null = null;
+
+  const drawAdmiralScene = (): void => {
+    const v = LAYOUT.viewscreen;
+    drawUFP(stage.ctx, v.x + 120, v.y + v.h / 2, 96, "#4f7fb0");
+    drawUFP(stage.ctx, v.x + v.w - 120, v.y + v.h / 2, 96, "#4f7fb0");
+    drawContain(stage.ctx, images.admiral, v.x + v.w / 2, v.y + v.h / 2 + 10, v.w * 0.42, v.h * 1.06);
+  };
 
   stage.onFrame((dt) => {
     star.update(dt, 0.05);
     const v = LAYOUT.viewscreen;
     star.draw(stage.ctx, v, 0.05);
-    if (admiralShown) {
-      drawUFP(stage.ctx, v.x + 140, v.y + v.h / 2, 92, "#4f7fb0");
-      drawUFP(stage.ctx, v.x + v.w - 140, v.y + v.h / 2, 92, "#4f7fb0");
-      drawAdmiral(stage.ctx, v.x + v.w / 2, v.y + v.h / 2 - 20, 90);
-    }
+    if (admiralShown) drawAdmiralScene();
     drawChrome(stage, "STAR TREK  ·  THE ROMULAN ENCROACHMENT");
     drawMessagePanel(stage, lines, typing);
   });
@@ -64,9 +68,7 @@ export async function runIntro(stage: Stage, star: Starfield, game: Game): Promi
     star.update(dt, 0.05);
     const v = LAYOUT.viewscreen;
     star.draw(stage.ctx, v, 0.05);
-    drawUFP(stage.ctx, v.x + 140, v.y + v.h / 2, 92, "#4f7fb0");
-    drawUFP(stage.ctx, v.x + v.w - 140, v.y + v.h / 2, 92, "#4f7fb0");
-    drawAdmiral(stage.ctx, v.x + v.w / 2, v.y + v.h / 2 - 20, 90);
+    drawAdmiralScene();
     if (typing) typing.shown = Math.min(typing.full.length, typing.shown + dt * 55);
     drawChrome(stage, "STAR TREK  ·  THE ROMULAN ENCROACHMENT");
     drawMessagePanel(stage, lines, typing);
