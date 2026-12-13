@@ -258,16 +258,15 @@ export class Bridge {
     return { gx0, gy0, size, cell, sx, sy };
   }
 
-  /** Heading nodes radiating from the ship on the grid (clamped inside it). */
+  /** Heading nodes as a fixed rosette centred on the grid — all 8 always visible. */
   private compassHotspots(): { x: number; y: number; r: number; slot: number }[] {
     const g = this.navGridGeom();
-    const lo = { x: g.gx0 + g.cell * 0.55, y: g.gy0 + g.cell * 0.55 };
-    const hi = { x: g.gx0 + g.size - g.cell * 0.55, y: g.gy0 + g.size - g.cell * 0.55 };
+    const cx = g.gx0 + g.size / 2;
+    const cy = g.gy0 + g.size / 2;
+    const spread = g.size * 0.3;
     return Array.from({ length: 8 }, (_, i) => {
       const vec = COURSE_VECTORS[i]!;
-      const nx = Math.max(lo.x, Math.min(hi.x, g.sx + vec[1] * g.cell * 2.3));
-      const ny = Math.max(lo.y, Math.min(hi.y, g.sy + vec[0] * g.cell * 2.3));
-      return { x: nx, y: ny, r: 14, slot: i + 1 };
+      return { x: cx + vec[1] * spread, y: cy + vec[0] * spread, r: 14, slot: i + 1 };
     });
   }
 
@@ -760,12 +759,14 @@ export class Bridge {
 
     // heading nodes (course phase) — drawn after clip so they can sit on the edge
     if (p.course === null) {
+      const hubX = g.gx0 + g.size / 2;
+      const hubY = g.gy0 + g.size / 2;
       const nodes = this.compassHotspots();
       nodes.forEach((n, i) => {
         ctx.strokeStyle = "#3a4d74";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(g.sx, g.sy);
+        ctx.moveTo(hubX, hubY);
         ctx.lineTo(n.x, n.y);
         ctx.stroke();
         ctx.fillStyle = "#16233f";
