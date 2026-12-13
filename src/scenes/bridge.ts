@@ -22,14 +22,16 @@ export interface BridgeEnd {
 }
 
 const ROOT_MENU = {
-  1: "WARP",
-  2: "IMPULSE",
-  3: "PHASERS",
-  4: "TORPEDO",
-  5: "SHIELDS",
-  6: "SCAN",
-  7: "DOCK",
-  8: "REPORT",
+  1: "NAV",
+  2: "SENSORS",
+  3: "WEAPONS",
+  4: "SHIELDS",
+  5: "WARP",
+  6: "COMMS",
+  7: "LOGS",
+  8: "STATUS",
+  9: "TACTICAL",
+  10: "MENU",
 };
 
 type Panel =
@@ -82,50 +84,68 @@ export class Bridge {
     const g = this.game;
     if (g.isOver) return;
     switch (sel) {
-      case 1:
-      case 2: {
-        const mode = sel === 1 ? "warp" : "impulse";
-        const unit = sel === 1 ? "QUADRANTS" : "SECTORS";
-        const p: Panel = { kind: "nav", mode, course: null, prompt: "SELECT COURSE", unit };
+      case 1: {
+        // NAV — impulse manoeuvre (course + distance in sectors)
+        const p: Panel = { kind: "nav", mode: "impulse", course: null, prompt: "SELECT COURSE", unit: "SECTORS" };
         this.panel = p;
         const course = await this.pick(8);
         if (course === 0) return;
         p.course = course;
-        p.prompt = `SELECT DISTANCE (${unit})`;
+        p.prompt = "SELECT DISTANCE (SECTORS)";
         const dist = await this.pick(8);
         if (dist === 0) return;
         this.stage.playSound("warp");
-        if (mode === "warp") this.warpFx = 1.1;
-        this.act(g.navigate(course, dist, mode === "warp" ? { kind: "warp", factor: 5 } : { kind: "impulse" }));
+        this.act(g.navigate(course, dist, { kind: "impulse" }));
+        if (this.s.docked) this.act(g.repairAtStarbase());
         break;
       }
-      case 3: {
-        const max = g.phaserUnits();
-        if (max <= 0) {
-          this.push({ text: "WORF: Phasers unavailable — insufficient energy.", color: "#ff7b7b" });
-          break;
-        }
-        this.panel = { kind: "weapons", targets: this.s.enemiesHere };
-        const pick = await this.pickLabels(["QUARTER", "HALF", "THREE-QTR", "FULL"]);
-        if (pick === 0) return;
-        const units = Math.max(1, Math.round((max * pick) / 4));
-        this.stage.playSound("fire");
-        this.flash = 0.25;
-        this.act(g.firePhasers(units));
-        break;
-      }
-      case 4: {
-        const p: Panel = { kind: "nav", mode: "torpedo", course: null, prompt: "TORPEDO COURSE", unit: "" };
+      case 5: {
+        // WARP — faster-than-light jump (course + distance in quadrants)
+        const p: Panel = { kind: "nav", mode: "warp", course: null, prompt: "SELECT COURSE", unit: "QUADRANTS" };
         this.panel = p;
         const course = await this.pick(8);
         if (course === 0) return;
         p.course = course;
-        this.stage.playSound("fire");
-        this.flash = 0.2;
-        this.act(g.fireTorpedo(course, 0));
+        p.prompt = "SELECT DISTANCE (QUADRANTS)";
+        const dist = await this.pick(8);
+        if (dist === 0) return;
+        this.stage.playSound("warp");
+        this.warpFx = 1.1;
+        this.act(g.navigate(course, dist, { kind: "warp", factor: 5 }));
+        if (this.s.docked) this.act(g.repairAtStarbase());
         break;
       }
-      case 5: {
+      case 3: {
+        // WEAPONS — choose phasers or photon torpedoes
+        const w = await this.pickLabels(["PHASERS", "TORPEDO"]);
+        if (w === 0) return;
+        if (w === 1) {
+          const max = g.phaserUnits();
+          if (max <= 0) {
+            this.push({ text: "WORF: Phasers unavailable — insufficient energy.", color: "#ff7b7b" });
+            break;
+          }
+          this.panel = { kind: "weapons", targets: this.s.enemiesHere };
+          const pick = await this.pickLabels(["QUARTER", "HALF", "THREE-QTR", "FULL"]);
+          if (pick === 0) return;
+          const units = Math.max(1, Math.round((max * pick) / 4));
+          this.stage.playSound("fire");
+          this.flash = 0.25;
+          this.act(g.firePhasers(units));
+        } else {
+          const p: Panel = { kind: "nav", mode: "torpedo", course: null, prompt: "TORPEDO COURSE", unit: "" };
+          this.panel = p;
+          const course = await this.pick(8);
+          if (course === 0) return;
+          p.course = course;
+          this.stage.playSound("fire");
+          this.flash = 0.2;
+          this.act(g.fireTorpedo(course, 0));
+        }
+        break;
+      }
+      case 4: {
+        // SHIELDS — set shield level
         this.panel = { kind: "shields" };
         const pick = await this.pickLabels(["DOWN", "QUARTER", "HALF", "FULL"]);
         if (pick === 0) return;
@@ -133,20 +153,39 @@ export class Bridge {
         this.act(g.setShields(Math.round((total * (pick - 1)) / 3)));
         break;
       }
-      case 6: {
+      case 2: {
+        // SENSORS — long-range scan
         this.panel = { kind: "chart", scan: g.longRangeScan() };
         this.stage.setMenu({ 1: "CLOSE" });
         await this.stage.waitMenu();
         break;
       }
-      case 7:
-        if (this.s.docked) this.act(g.repairAtStarbase());
-        else this.push({ text: "COMPUTER: Move adjacent to a starbase to dock.", color: MUTED });
+      case 9: {
+        // TACTICAL — combat overview
+        this.panel = { kind: "weapons", targets: this.s.enemiesHere };
+        this.stage.setMenu({ 1: "CLOSE" });
+        await this.stage.waitMenu();
         break;
+      }
       case 8: {
+        // STATUS — engineering / power distribution
         this.panel = { kind: "damage" };
         this.stage.setMenu({ 1: "CLOSE" });
         await this.stage.waitMenu();
+        break;
+      }
+      case 6:
+      case 7: {
+        // COMMS / LOGS — bridge communication log
+        this.panel = { kind: "log" };
+        this.stage.setMenu({ 1: "CLOSE" });
+        await this.stage.waitMenu();
+        break;
+      }
+      case 10: {
+        // MENU — abort / resign command
+        const c = await this.pickLabels(["RESUME", "ABORT MISSION"]);
+        if (c === 2) this.act(g.resign());
         break;
       }
     }
