@@ -178,16 +178,24 @@ export async function runIntro(stage: Stage, star: Starfield, game: Game, images
   let typing: Typing = null;
 
   const drawAdmiralScene = (): void => {
-    // admiral shown FULLY, above the caption panel, with a soft spotlight behind
+    // the admiral's own transmission backdrop (UFP corridor) with him shown fully in front
+    const ctx = stage.ctx;
     const cx = DESIGN.w / 2;
-    const regionTop = LAYOUT.header.h + 6;
-    const cy = (regionTop + CAP.y) / 2;
-    const glow = stage.ctx.createRadialGradient(cx, cy, 20, cx, cy, 260);
-    glow.addColorStop(0, "rgba(70,130,200,0.22)");
-    glow.addColorStop(1, "rgba(70,130,200,0)");
-    stage.ctx.fillStyle = glow;
-    stage.ctx.fillRect(0, regionTop, DESIGN.w, CAP.y - regionTop);
-    drawContain(stage.ctx, images.admiral, cx, cy + 6, 380, CAP.y - regionTop - 10);
+    const regionTop = LAYOUT.header.h;
+    const regionH = CAP.y - regionTop;
+    ctx.fillStyle = "#05070e";
+    ctx.fillRect(0, regionTop, DESIGN.w, regionH);
+    const bw = DESIGN.w;
+    const bh = bw * (images.admiralBg.height / images.admiralBg.width);
+    const by = regionTop + (regionH - bh) / 2;
+    ctx.drawImage(images.admiralBg, 0, by, bw, bh);
+    // vignette so the admiral reads against the room
+    const v = ctx.createLinearGradient(0, by, 0, by + bh);
+    v.addColorStop(0, "rgba(2,5,12,0.12)");
+    v.addColorStop(1, "rgba(2,5,12,0.5)");
+    ctx.fillStyle = v;
+    ctx.fillRect(0, by, bw, bh);
+    drawContain(ctx, images.admiral, cx, regionTop + regionH / 2 + 8, 360, regionH - 6);
   };
 
   const render = (): void => {
