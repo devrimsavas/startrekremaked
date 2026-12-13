@@ -434,36 +434,131 @@ export class Bridge {
   private drawChart(s: GameState, scan: (number | null)[][]): void {
     const r = LAYOUT.message;
     this.panelBox(r, "LONG-RANGE SENSORS");
-    const gx = r.x + 30;
-    const gy = r.y + 44;
-    const cellW = (r.w - 60) / 3;
-    const cellH = (r.h - 70) / 3;
     const { ctx } = this.stage;
+
+    // ---- layout: LCARS readout rail on the left, scope grid on the right
+    const top = r.y + 40;
+    const bottom = r.y + r.h - 20;
+    const railX = r.x + 16;
+    const railW = 148;
+    const scopeX = railX + railW + 16;
+    const scopeY = top;
+    const scopeW = r.x + r.w - 18 - scopeX;
+    const scopeH = bottom - top;
+    const cellW = scopeW / 3;
+    const cellH = scopeH / 3;
+
+    // stable pseudo-random scatter so contacts sit still between frames
+    const rand = (seed: number): number => {
+      const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    };
+
+    // scope field
+    ctx.save();
+    ctx.fillStyle = "#060b16";
+    roundRect(ctx, scopeX, scopeY, scopeW, scopeH, 6);
+    ctx.fill();
+    roundRect(ctx, scopeX, scopeY, scopeW, scopeH, 6);
+    ctx.clip();
+
+    const glyph = 11;
+    let totE = 0;
+    let totB = 0;
+    let totS = 0;
+
     for (let rr = 0; rr < 3; rr++) {
       for (let cc = 0; cc < 3; cc++) {
-        const x = gx + cc * cellW;
-        const y = gy + rr * cellH;
+        const x = scopeX + cc * cellW;
+        const y = scopeY + rr * cellH;
         const center = rr === 1 && cc === 1;
-        ctx.fillStyle = center ? "#15233f" : "#0a1426";
-        ctx.fillRect(x + 4, y + 4, cellW - 8, cellH - 8);
-        ctx.strokeStyle = center ? GOLD : "#22344f";
-        ctx.lineWidth = center ? 2 : 1;
-        ctx.strokeRect(x + 4, y + 4, cellW - 8, cellH - 8);
-        const cxp = x + cellW / 2;
+        const absRow = s.quadrant.row - 1 + rr;
+        const absCol = s.quadrant.col - 1 + cc;
         const v = scan[rr]?.[cc];
+
+        ctx.fillStyle = v == null ? "#070c17" : center ? "#0e1a30" : "#0a1526";
+        ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
+        ctx.strokeStyle = center ? GOLD : "#1d2d49";
+        ctx.lineWidth = center ? 2 : 1;
+        ctx.strokeRect(x + 1.5, y + 1.5, cellW - 3, cellH - 3);
+
         if (v == null) {
-          this.stage.text(cxp, y + cellH / 2 + 4, "· · ·", MUTED, "18px ui-monospace, monospace", "center");
+          this.stage.text(x + cellW / 2, y + cellH / 2 + 4, "·  ·  ·", "#33415e", "15px ui-monospace, monospace", "center");
           continue;
         }
+
         const e = Math.floor(v / 100) % 10;
         const b = Math.floor(v / 10) % 10;
         const st = v % 10;
-        if (center) this.stage.text(cxp, y + 22, "YOU ARE HERE", GOLD, "700 10px ui-monospace, monospace", "center");
-        this.stage.text(cxp, y + cellH / 2 + 2, `${e} hostile`, e > 0 ? "#ff7b7b" : MUTED, "700 14px ui-monospace, monospace", "center");
-        this.stage.text(cxp, y + cellH / 2 + 22, `${b} base   ${st} star`, "#9fe0ff", "12px ui-monospace, monospace", "center");
+        totE += e;
+        totB += b;
+        totS += st;
+
+        // sector code (top-left) and region name (bottom)
+        this.stage.text(x + 8, y + 15, String(v).padStart(3, "0"), center ? GOLD : "#4a5f86", "10px ui-monospace, monospace", "left");
+        const name = quadrantName(absRow, absCol).trim();
+        this.stage.text(x + cellW / 2, y + cellH - 7, name, center ? WHITE : "#6f80a6", "9px ui-monospace, monospace", "center");
+
+        // scatter contacts as recognisable glyphs — identity reads from shape, not colour
+        const place = (idx: number, kind: ObjectKind): void => {
+          const seed = absRow * 97 + absCol * 31 + idx * 13 + (kind === "enemy" ? 5 : kind === "starbase" ? 2 : 0);
+          const px = x + 16 + rand(seed) * (cellW - 32);
+          const py = y + 24 + rand(seed + 0.5) * (cellH - 44);
+          drawObject(ctx, px, py, glyph, kind);
+        };
+        let idx = 0;
+        for (let i = 0; i < st; i++) place(idx++, "star");
+        for (let i = 0; i < b; i++) place(idx++, "starbase");
+        for (let i = 0; i < e; i++) place(idx++, "enemy");
+
+        if (center) {
+          drawObject(ctx, x + cellW / 2, y + cellH / 2, glyph * 1.3, "enterprise");
+          this.stage.text(x + cellW / 2, y + 30, "YOU ARE HERE", GOLD, "700 9px ui-monospace, monospace", "center");
+        }
       }
     }
-    this.stage.text(r.x + r.w - 20, r.y + 20, `QUADRANT (${s.quadrant.col},${s.quadrant.row})`, CYAN, "13px ui-monospace, monospace", "right");
+
+    // crosshair axes across the whole scope (scanner feel)
+    ctx.strokeStyle = "rgba(143,208,255,0.10)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(scopeX, scopeY + cellH);
+    ctx.lineTo(scopeX + scopeW, scopeY + cellH);
+    ctx.moveTo(scopeX, scopeY + cellH * 2);
+    ctx.lineTo(scopeX + scopeW, scopeY + cellH * 2);
+    ctx.moveTo(scopeX + cellW, scopeY);
+    ctx.lineTo(scopeX + cellW, scopeY + scopeH);
+    ctx.moveTo(scopeX + cellW * 2, scopeY);
+    ctx.lineTo(scopeX + cellW * 2, scopeY + scopeH);
+    ctx.stroke();
+    ctx.restore();
+
+    // ---- left LCARS rail: amber scan header + readout blocks
+    ctx.fillStyle = GOLD;
+    roundRect(ctx, railX, top, railW, 22, 6);
+    ctx.fill();
+    this.stage.text(railX + 10, top + 15, `SCAN ${String(Math.floor(s.stardate) % 1000).padStart(3, "0")}`, "#180f22", "700 11px ui-monospace, monospace", "left");
+
+    const blocks: { label: string; value: string; tab: string }[] = [
+      { label: quadrantName(s.quadrant.row, s.quadrant.col).trim().toUpperCase(), value: `QUAD ${s.quadrant.col},${s.quadrant.row}`, tab: "#b07bd0" },
+      { label: "HOSTILES", value: String(totE), tab: totE > 0 ? "#ff7b7b" : "#3b4d72" },
+      { label: "STARBASES", value: String(totB), tab: "#ffcc66" },
+      { label: "STARS", value: String(totS), tab: "#ffe08a" },
+    ];
+    let by = top + 32;
+    for (const blk of blocks) {
+      ctx.fillStyle = "#13203a";
+      roundRect(ctx, railX, by, railW, 40, 6);
+      ctx.fill();
+      ctx.fillStyle = blk.tab;
+      roundRect(ctx, railX, by, 7, 40, 3);
+      ctx.fill();
+      this.stage.text(railX + 16, by + 16, blk.label, MUTED, "9px ui-monospace, monospace", "left");
+      this.stage.text(railX + 16, by + 32, blk.value, WHITE, "700 14px ui-monospace, monospace", "left");
+      by += 46;
+    }
+
+    this.stage.text(r.x + r.w - 18, r.y + r.h - 8, "DOPPLER ENHANCEMENT 1.362", "#55618a", "9px ui-monospace, monospace", "right");
   }
 
   private drawWeapons(targets: number): void {
