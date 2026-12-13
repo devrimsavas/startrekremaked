@@ -1,8 +1,8 @@
 /**
- * The presentation hub: a high-resolution canvas with a fixed design space that
- * is scaled to fit the window, the bridge layout regions, a render loop for
- * animation, and a unified input model where every menu works with BOTH the
- * function keys / number keys AND the mouse.
+ * The presentation hub: a high-resolution canvas scaled to fit the window, the
+ * bridge layout, a render loop, a header toolbar (sound/zoom/CRT/about), a CRT
+ * overlay, simple sound, and a unified input model where every control works
+ * with BOTH the keyboard (function/number keys) AND the mouse.
  */
 
 export const DESIGN = { w: 1280, h: 720 } as const;
@@ -17,18 +17,28 @@ export interface Rect {
 /** Bridge layout in design coordinates. */
 export const LAYOUT = {
   header: { x: 0, y: 0, w: 1280, h: 58 },
-  viewscreen: { x: 150, y: 74, w: 980, h: 352 },
-  srs: { x: 24, y: 446, w: 420, h: 250 },
-  message: { x: 464, y: 446, w: 792, h: 214 },
+  viewscreen: { x: 150, y: 66, w: 980, h: 300 },
+  srs: { x: 24, y: 378, w: 400, h: 300 },
+  message: { x: 444, y: 378, w: 812, h: 300 },
   menuBar: { x: 0, y: 684, w: 1280, h: 36 },
 } satisfies Record<string, Rect>;
 
-export interface MenuSlot {
-  label: string;
-  enabled: boolean;
+export interface KeyInput {
+  name: string;
+  slot: number | null;
 }
 
 type FrameFn = (dt: number) => void;
+
+interface MenuSlot {
+  label: string;
+}
+
+interface ToolButton {
+  key: "sound" | "zoom" | "crt" | "about";
+  label: () => string;
+  rect: Rect;
+}
 
 export class Stage {
   readonly ctx: CanvasRenderingContext2D;
@@ -42,8 +52,27 @@ export class Stage {
   private menuResolver: ((slot: number) => void) | null = null;
   private keyResolvers: { accept: (k: KeyInput) => boolean; resolve: (k: KeyInput) => void }[] = [];
 
+  // toolbar + display options
+  soundOn = false;
+  crtOn = true;
+  zoomFill = false;
+  aboutOpen = false;
+  private tools: ToolButton[];
+  private audio: AudioContext | null = null;
+
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d")!;
+    const bw = 116;
+    const gap = 8;
+    const y = 12;
+    const h = 30;
+    const right = DESIGN.w - 16;
+    this.tools = [
+      { key: "about", label: () => "ABOUT", rect: { x: right - bw, y, w: bw, h } },
+      { key: "crt", label: () => `CRT: ${this.crtOn ? "ON" : "OFF"}`, rect: { x: right - 2 * bw - gap, y, w: bw, h } },
+      { key: "zoom", label: () => `ZOOM: ${this.zoomFill ? "FILL" : "FIT"}`, rect: { x: right - 3 * bw - 2 * gap, y, w: bw, h } },
+      { key: "sound", label: () => `SOUND: ${this.soundOn ? "ON" : "OFF"}`, rect: { x: right - 4 * bw - 3 * gap, y, w: bw, h } },
+    ];
     this.resize();
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (e) => this.onKey(e));
@@ -60,7 +89,9 @@ export class Stage {
     const ch = this.canvas.clientHeight || window.innerHeight;
     this.canvas.width = Math.round(cw * dpr);
     this.canvas.height = Math.round(ch * dpr);
-    this.scale = Math.min(this.canvas.width / DESIGN.w, this.canvas.height / DESIGN.h);
+    const fit = Math.min(this.canvas.width / DESIGN.w, this.canvas.height / DESIGN.h);
+    const fill = Math.max(this.canvas.width / DESIGN.w, this.canvas.height / DESIGN.h);
+    this.scale = this.zoomFill ? fill : fit;
     this.offX = (this.canvas.width - DESIGN.w * this.scale) / 2;
     this.offY = (this.canvas.height - DESIGN.h * this.scale) / 2;
   }
@@ -87,24 +118,92 @@ export class Stage {
     ctx.fillStyle = "#02030a";
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(this.scale, 0, 0, this.scale, this.offX, this.offY);
-    // clip to the design rect
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, DESIGN.w, DESIGN.h);
     ctx.clip();
     if (this.frameFn) this.frameFn(dt);
+    this.drawToolbar();
     this.drawMenuBar();
+    if (this.aboutOpen) this.drawAbout();
     ctx.restore();
+    if (this.crtOn) this.drawCrt();
     requestAnimationFrame(this.loop);
   };
 
-  // ----------------------------------------------------------- menu (keyboard + mouse)
+  // ----------------------------------------------------------- toolbar
+
+  private drawToolbar(): void {
+    const { ctx } = this;
+    for (const t of this.tools) {
+      const r = t.rect;
+      ctx.fillStyle = "#13203a";
+      roundRect(ctx, r.x, r.y, r.w, r.h, 6);
+      ctx.fill();
+      ctx.strokeStyle = "#2f4a70";
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, r.x, r.y, r.w, r.h, 6);
+      ctx.stroke();
+      ctx.fillStyle = "#9fd0ff";
+      ctx.font = "700 12px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(t.label(), r.x + r.w / 2, r.y + r.h / 2 + 1);
+    }
+  }
+
+  private drawAbout(): void {
+    const { ctx } = this;
+    ctx.fillStyle = "rgba(2,4,12,0.9)";
+    ctx.fillRect(0, 0, DESIGN.w, DESIGN.h);
+    const lines = [
+      "STAR TREK — THE ROMULAN ENCROACHMENT",
+      "",
+      "A modern remake of the classic Super Star Trek.",
+      "Command the Enterprise, hunt the Romulan fleet quadrant",
+      "by quadrant, and clear your sector before the deadline.",
+      "",
+      "Every control works with the keys (1-0 / F1-F10) and the mouse.",
+      "WARP / IMPULSE move  ·  PHASERS / TORPEDO fight",
+      "SHIELDS raise defences  ·  SCAN charts nearby space  ·  DOCK to resupply",
+      "",
+      "Respect to the masters — David H. Ahl, BASIC Computer Games.",
+      "",
+      "Click or press any key to return.",
+    ];
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    let y = 220;
+    for (const l of lines) {
+      ctx.fillStyle = l.startsWith("STAR TREK") ? "#ffcc66" : "#cfe0ff";
+      ctx.font = l.startsWith("STAR TREK") ? "800 26px ui-monospace, monospace" : "15px ui-monospace, monospace";
+      ctx.fillText(l, DESIGN.w / 2, y);
+      y += 30;
+    }
+  }
+
+  private drawCrt(): void {
+    const { ctx, canvas } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = "#000";
+    for (let y = 0; y < canvas.height; y += 3) ctx.fillRect(0, y, canvas.width, 1);
+    ctx.globalAlpha = 1;
+    // subtle vignette
+    const g = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, canvas.height * 0.3, canvas.width / 2, canvas.height / 2, canvas.height * 0.75);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(1, "rgba(0,0,0,0.35)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  // ----------------------------------------------------------- menu bar
 
   setMenu(slots: Record<number, string>): void {
     this.slots = new Array(10).fill(null);
     for (const [k, label] of Object.entries(slots)) {
       const i = Number(k) - 1;
-      if (i >= 0 && i < 10) this.slots[i] = { label, enabled: true };
+      if (i >= 0 && i < 10) this.slots[i] = { label };
     }
   }
 
@@ -112,14 +211,12 @@ export class Stage {
     this.slots = new Array(10).fill(null);
   }
 
-  /** Resolve with the chosen slot number (1..10) from a key or a click. */
   waitMenu(): Promise<number> {
     return new Promise((resolve) => {
       this.menuResolver = resolve;
     });
   }
 
-  /** Force a pending waitMenu to resolve with 0 (e.g. the game ended while waiting). */
   cancelMenu(): void {
     const r = this.menuResolver;
     if (r) {
@@ -129,11 +226,11 @@ export class Stage {
   }
 
   private chooseSlot(slot: number): void {
-    const s = this.slots[slot - 1];
-    if (!s || !s.enabled) return;
+    if (!this.slots[slot - 1]) return;
     const r = this.menuResolver;
     if (r) {
       this.menuResolver = null;
+      this.playSound("select");
       r(slot);
     }
   }
@@ -145,23 +242,27 @@ export class Stage {
     for (let i = 0; i < 10; i++) {
       const x = bar.x + i * slotW;
       const slot = this.slots[i];
-      const active = !!slot && slot.enabled;
-      ctx.fillStyle = active ? "#ff9f43" : "#121a2b";
-      ctx.fillRect(x + 2, bar.y + 2, slotW - 4, bar.h - 4);
-      ctx.fillStyle = active ? "#1a0f05" : "#3b465f";
-      ctx.font = "700 13px ui-monospace, monospace";
+      const active = !!slot;
+      // body
+      ctx.fillStyle = active ? "#ff9f43" : "#0c1424";
+      roundRect(ctx, x + 2, bar.y + 1, slotW - 4, bar.h - 2, 6);
+      ctx.fill();
+      // number chip
+      ctx.fillStyle = active ? "#1a0f05" : "#2a3852";
+      ctx.font = "800 15px ui-monospace, monospace";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      const num = i === 9 ? "10" : String(i + 1);
-      ctx.fillText(num, x + 8, bar.y + bar.h / 2);
+      ctx.fillText(i === 9 ? "10" : String(i + 1), x + 10, bar.y + bar.h / 2 + 1);
       if (slot) {
+        ctx.fillStyle = "#1a0f05";
+        ctx.font = "800 14px ui-monospace, monospace";
         ctx.textAlign = "center";
-        ctx.fillText(slot.label, x + slotW / 2 + 6, bar.y + bar.h / 2);
+        ctx.fillText(slot.label, x + slotW / 2 + 8, bar.y + bar.h / 2 + 1);
       }
     }
   }
 
-  // ----------------------------------------------------------- key input
+  // ----------------------------------------------------------- input
 
   waitKey(accept: (k: KeyInput) => boolean = () => true): Promise<KeyInput> {
     return new Promise((resolve) => {
@@ -173,9 +274,11 @@ export class Stage {
     const k = toKey(e);
     if (!k) return;
     e.preventDefault();
-    // menu: function keys and number keys select a slot
+    if (this.aboutOpen) {
+      this.aboutOpen = false;
+      return;
+    }
     if (this.menuResolver && k.slot) this.chooseSlot(k.slot);
-    // generic key waiters
     const waiters = this.keyResolvers;
     this.keyResolvers = [];
     let handled = false;
@@ -183,32 +286,85 @@ export class Stage {
       if (!handled && w.accept(k)) {
         handled = true;
         w.resolve(k);
-      } else {
-        this.keyResolvers.push(w);
-      }
+      } else this.keyResolvers.push(w);
     }
   }
 
   private onClick(e: MouseEvent): void {
     const p = this.toDesign(e.clientX, e.clientY);
+    if (this.aboutOpen) {
+      this.aboutOpen = false;
+      return;
+    }
+    // toolbar
+    for (const t of this.tools) {
+      if (inside(p, t.rect)) {
+        this.onTool(t.key);
+        return;
+      }
+    }
+    // menu bar
     const bar = LAYOUT.menuBar;
     if (p.y >= bar.y && p.y <= bar.y + bar.h) {
-      const slotW = bar.w / 10;
-      const slot = Math.floor((p.x - bar.x) / slotW) + 1;
+      const slot = Math.floor((p.x - bar.x) / (bar.w / 10)) + 1;
       if (slot >= 1 && slot <= 10) this.chooseSlot(slot);
     }
   }
 
   private onMove(e: MouseEvent): void {
     const p = this.toDesign(e.clientX, e.clientY);
+    let pointer = false;
+    for (const t of this.tools) if (inside(p, t.rect)) pointer = true;
     const bar = LAYOUT.menuBar;
-    let over = false;
     if (p.y >= bar.y && p.y <= bar.y + bar.h) {
-      const slotW = bar.w / 10;
-      const slot = Math.floor((p.x - bar.x) / slotW);
-      if (slot >= 0 && slot < 10 && this.slots[slot]?.enabled) over = true;
+      const slot = Math.floor((p.x - bar.x) / (bar.w / 10));
+      if (slot >= 0 && slot < 10 && this.slots[slot]) pointer = true;
     }
-    this.canvas.style.cursor = over ? "pointer" : "default";
+    this.canvas.style.cursor = pointer ? "pointer" : "default";
+  }
+
+  private onTool(key: ToolButton["key"]): void {
+    if (key === "sound") {
+      this.soundOn = !this.soundOn;
+      if (this.soundOn) this.playSound("select");
+    } else if (key === "crt") this.crtOn = !this.crtOn;
+    else if (key === "zoom") {
+      this.zoomFill = !this.zoomFill;
+      this.resize();
+    } else if (key === "about") this.aboutOpen = true;
+  }
+
+  // ----------------------------------------------------------- sound
+
+  playSound(kind: "select" | "fire" | "hit" | "warp" | "win" | "lose"): void {
+    if (!this.soundOn) return;
+    try {
+      this.audio ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      const ctx = this.audio;
+      if (ctx.state === "suspended") void ctx.resume();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      const spec: Record<string, { f: number; to: number; d: number; type: OscillatorType; g: number }> = {
+        select: { f: 660, to: 880, d: 0.06, type: "square", g: 0.05 },
+        fire: { f: 900, to: 200, d: 0.18, type: "sawtooth", g: 0.08 },
+        hit: { f: 160, to: 60, d: 0.3, type: "sawtooth", g: 0.1 },
+        warp: { f: 200, to: 1200, d: 0.5, type: "sine", g: 0.07 },
+        win: { f: 523, to: 1047, d: 0.5, type: "triangle", g: 0.09 },
+        lose: { f: 300, to: 50, d: 0.8, type: "sawtooth", g: 0.1 },
+      };
+      const s = spec[kind]!;
+      osc.type = s.type;
+      osc.frequency.setValueAtTime(s.f, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(1, s.to), now + s.d);
+      gain.gain.setValueAtTime(s.g, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + s.d);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(now + s.d);
+    } catch {
+      /* ignore */
+    }
   }
 
   // ----------------------------------------------------------- draw helpers
@@ -220,25 +376,10 @@ export class Stage {
     this.ctx.textBaseline = "alphabetic";
     this.ctx.fillText(s, x, y);
   }
-
-  panel(r: Rect, fill: string, stroke?: string): void {
-    const { ctx } = this;
-    ctx.fillStyle = fill;
-    roundRect(ctx, r.x, r.y, r.w, r.h, 10);
-    ctx.fill();
-    if (stroke) {
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 2;
-      roundRect(ctx, r.x, r.y, r.w, r.h, 10);
-      ctx.stroke();
-    }
-  }
 }
 
-export interface KeyInput {
-  name: string;
-  /** Menu slot 1..10 if this key maps to one (F1..F10 or digits). */
-  slot: number | null;
+function inside(p: { x: number; y: number }, r: Rect): boolean {
+  return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 }
 
 function toKey(e: KeyboardEvent): KeyInput | null {
