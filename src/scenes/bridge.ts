@@ -145,12 +145,17 @@ export class Bridge {
         break;
       }
       case 4: {
-        // SHIELDS — set shield level
+        // SHIELDS — hands-on manual control (adjust up/down, stays open until EXIT)
         this.panel = { kind: "shields" };
-        const pick = await this.pickLabels(["DOWN", "QUARTER", "HALF", "FULL"]);
-        if (pick === 0) return;
-        const total = Math.round(this.s.shields + this.s.energy);
-        this.act(g.setShields(Math.round((total * (pick - 1)) / 3)));
+        for (;;) {
+          this.stage.setMenu({ 1: "- LOWER", 2: "+ RAISE", 10: "EXIT" });
+          const c = await this.stage.waitMenu();
+          if (c === 10 || c === 0) break;
+          const total = this.s.shields + this.s.energy;
+          const step = Math.max(1, Math.round(total * 0.1));
+          const next = c === 1 ? Math.max(0, this.s.shields - step) : Math.min(total, this.s.shields + step);
+          this.act(g.setShields(Math.round(next)));
+        }
         break;
       }
       case 2: {
@@ -194,9 +199,11 @@ export class Bridge {
   /** Show a 1..n number menu and return the choice (0 if cancelled). */
   private async pick(n: number): Promise<number> {
     const slots: Record<number, string> = {};
-    for (let i = 1; i <= n; i++) slots[i] = String(i);
+    for (let i = 1; i <= n; i++) slots[i] = "";
+    slots[10] = "CANCEL";
     this.stage.setMenu(slots);
-    return this.stage.waitMenu();
+    const sel = await this.stage.waitMenu();
+    return sel === 10 ? 0 : sel;
   }
 
   private async pickLabels(labels: string[]): Promise<number> {
@@ -247,15 +254,20 @@ export class Bridge {
 
     const speed = this.warpFx > 0 ? 1.3 : 0.05;
     const v = LAYOUT.viewscreen;
-    // photoreal cockpit frame, zoomed from the centre so both sides crop equally (symmetric, no ugly cut)
+    // photoreal cockpit frame: clipped to the band between the navbar and the panels (panels sit below it, no overlap)
     {
       const ctx = this.stage.ctx;
       ctx.fillStyle = "#02040a";
       ctx.fillRect(0, 0, DESIGN.w, DESIGN.h);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, LAYOUT.header.h, DESIGN.w, LAYOUT.srs.y - LAYOUT.header.h);
+      ctx.clip();
       const Z = 1.22;
       const dw = DESIGN.w * Z;
       const dh = DESIGN.h * Z;
       ctx.drawImage(this.images.bridge, (DESIGN.w - dw) / 2, (DESIGN.h - dh) / 2, dw, dh);
+      ctx.restore();
     }
     this.star.update(dt, speed);
     this.star.draw(this.stage.ctx, v, speed);
@@ -604,21 +616,21 @@ export class Bridge {
       ctx.fill();
       this.stage.text(px, py + 5, String(c), selected ? "#1a0f05" : CYAN, "700 15px ui-monospace, monospace", "center");
     }
-    // readouts
-    const rx = r.x + 330;
-    let ry = r.y + 70;
-    const line = (label: string, val: string, color = WHITE) => {
-      this.stage.text(rx, ry, label, MUTED, "13px ui-monospace, monospace");
-      this.stage.text(rx + 150, ry, val, color, "700 15px ui-monospace, monospace");
-      ry += 30;
+    // readouts (compact, no overlap)
+    const rx = r.x + 300;
+    let ry = r.y + 54;
+    const line = (label: string, val: string, color = WHITE): void => {
+      this.stage.text(rx, ry, label, MUTED, "12px ui-monospace, monospace");
+      this.stage.text(rx + 190, ry, val, color, "700 14px ui-monospace, monospace");
+      ry += 27;
     };
-    line("COURSE", p.course ? String(p.course) : "— —", p.course ? GOLD : MUTED);
-    if (p.mode !== "torpedo") line("UNIT", p.unit, CYAN);
+    line(p.mode === "torpedo" ? "TORPEDO COURSE" : "HEADING VECTOR", p.course ? String(p.course) : "— —", p.course ? GOLD : MUTED);
+    if (p.mode !== "torpedo") line("RANGE / SCALE", p.unit, CYAN);
     line("STARDATE", s.stardate.toFixed(1));
-    line("DEADLINE", s.deadline.toFixed(1));
-    line("QUADRANT", `${s.quadrant.col},${s.quadrant.row}`);
-    line("SECTOR", `${s.sector.col},${s.sector.row}`);
-    this.stage.text(rx, r.y + r.h - 22, p.prompt + "  —  pick on the bar below", GOLD, "600 13px ui-monospace, monospace");
+    line("MISSION DEADLINE", s.deadline.toFixed(1), "#ffcc66");
+    line("CURRENT POSITION", `Q ${s.quadrant.col},${s.quadrant.row} · S ${s.sector.col},${s.sector.row}`, CYAN);
+    this.stage.text(rx, r.y + r.h - 16, p.prompt, GOLD, "600 13px ui-monospace, monospace");
+    this.stage.text(cx, r.y + r.h - 14, "1–8 CHOOSE  ·  10 CANCEL", MUTED, "11px ui-monospace, monospace", "center");
   }
 
   private drawShields(s: GameState): void {
@@ -724,19 +736,16 @@ export class Bridge {
         ctx.stroke();
       }
       this.stage.text(cx + 18, cy + 4, names[i] ?? "", ok ? (hot ? "#ffcc66" : "#cdd9f2") : "#ffb0b0", "10px ui-monospace, monospace", "left");
-      const bx = cx + colW - 58;
-      const btn = (x: number, sym: string, c: string): void => {
-        ctx.fillStyle = "#13203a";
-        roundRect(ctx, x, cy - 11, 26, 22, 5);
-        ctx.fill();
-        ctx.strokeStyle = c;
-        ctx.lineWidth = 1;
-        roundRect(ctx, x, cy - 11, 26, 22, 5);
-        ctx.stroke();
-        this.stage.text(x + 13, cy + 5, sym, c, "700 14px ui-monospace, monospace", "center");
-      };
-      btn(bx, "+", "#6fd38a");
-      btn(bx + 30, "−", "#ff7b7b");
+      const frac = ok ? 1 : Math.max(0.1, 1 + dmg / 10);
+      const bbx = cx + colW - 96;
+      const bbw = 54;
+      ctx.fillStyle = "#07101f";
+      roundRect(ctx, bbx, cy - 5, bbw, 10, 3);
+      ctx.fill();
+      ctx.fillStyle = ok ? "#4f9fd6" : "#ff7b7b";
+      roundRect(ctx, bbx, cy - 5, Math.max(4, bbw * frac), 10, 3);
+      ctx.fill();
+      this.stage.text(cx + colW - 8, cy + 4, ok ? "ONLINE" : "DMG", ok ? "#6fd38a" : "#ff7b7b", "700 9px ui-monospace, monospace", "right");
     }
 
     // right column: STARDATE + big energy readouts
@@ -974,11 +983,44 @@ export class Bridge {
 
   private drawWeapons(targets: number): void {
     const r = LAYOUT.message;
-    this.panelBox(r, "TACTICAL — PHASERS");
-    this.stage.text(r.x + 20, r.y + 60, `Hostiles in range: ${targets}`, targets > 0 ? "#ff7b7b" : MUTED, "700 16px ui-monospace, monospace");
-    this.stage.text(r.x + 20, r.y + 92, `Phaser energy available: ${this.game.phaserUnits() * 200}`, WHITE, "14px ui-monospace, monospace");
-    this.stage.text(r.x + 20, r.y + 124, "Choose how much power to channel to phasers.", MUTED, "13px ui-monospace, monospace");
-    this.stage.text(r.x + 20, r.y + r.h - 18, "SELECT PHASER POWER ON THE BAR BELOW", GOLD, "600 13px ui-monospace, monospace");
+    this.panelBox(r, "TACTICAL OVERVIEW");
+    const { ctx } = this.stage;
+    const s = this.s;
+    this.stage.text(r.x + 240, r.y + 21, "// WEAPONS & THREAT STATUS", "#6f80a6", "10px ui-monospace, monospace", "left");
+
+    // left: threat / weapons readouts
+    const x = r.x + 24;
+    let y = r.y + 54;
+    const row = (label: string, val: string, col: string): void => {
+      this.stage.text(x, y, label, MUTED, "12px ui-monospace, monospace");
+      this.stage.text(x + 230, y, val, col, "700 15px ui-monospace, monospace");
+      y += 30;
+    };
+    row("HOSTILES IN QUADRANT", String(targets), targets > 0 ? "#ff7b7b" : "#6fd38a");
+    row("PHASER BANKS (ENERGY)", String(this.game.phaserUnits() * 200), "#6fa8ff");
+    row("PHOTON TORPEDOES", String(s.torpedoes), "#ffcc66");
+    row("SHIELD MATRIX", String(Math.round(s.shields)), "#6fa8ff");
+    row("ALERT CONDITION", s.condition.toUpperCase(), s.condition === "red" ? "#ff5a5a" : s.condition === "yellow" ? "#ffcc66" : "#6fd38a");
+
+    // right: a simple threat reticle gauge
+    const gx = r.x + r.w - 150;
+    const gy = r.y + r.h / 2 + 4;
+    ctx.strokeStyle = targets > 0 ? "#ff7b7b" : "#30425f";
+    ctx.lineWidth = 2;
+    for (const rad of [26, 46, 66]) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, rad, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(gx - 72, gy);
+    ctx.lineTo(gx + 72, gy);
+    ctx.moveTo(gx, gy - 72);
+    ctx.lineTo(gx, gy + 72);
+    ctx.stroke();
+    this.stage.text(gx, gy + 92, targets > 0 ? "TARGETS LOCKED" : "NO TARGETS", targets > 0 ? "#ff7b7b" : "#6fd38a", "700 12px ui-monospace, monospace", "center");
+
+    this.stage.text(x, r.y + r.h - 16, "WEAPONS: open WEAPONS [3] to fire phasers or torpedoes.", GOLD, "600 12px ui-monospace, monospace");
   }
 }
 

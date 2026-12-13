@@ -17,7 +17,7 @@ export interface Rect {
 /** Bridge layout in design coordinates. */
 export const LAYOUT = {
   header: { x: 0, y: 0, w: 1280, h: 58 },
-  viewscreen: { x: 89, y: 147, w: 849, h: 273 },
+  viewscreen: { x: 109, y: 175, w: 1061, h: 250 },
   srs: { x: 24, y: 432, w: 400, h: 246 },
   message: { x: 444, y: 432, w: 812, h: 246 },
   menuBar: { x: 0, y: 684, w: 1280, h: 36 },
