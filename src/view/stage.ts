@@ -62,11 +62,11 @@ export class Stage {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d")!;
-    const bw = 116;
-    const gap = 8;
-    const y = 12;
-    const h = 30;
-    const right = DESIGN.w - 16;
+    const bw = 104;
+    const gap = 6;
+    const y = LAYOUT.viewscreen.y + 8;
+    const h = 24;
+    const right = LAYOUT.viewscreen.x + LAYOUT.viewscreen.w - 8;
     this.tools = [
       { key: "about", label: () => "ABOUT", rect: { x: right - bw, y, w: bw, h } },
       { key: "crt", label: () => `CRT: ${this.crtOn ? "ON" : "OFF"}`, rect: { x: right - 2 * bw - gap, y, w: bw, h } },

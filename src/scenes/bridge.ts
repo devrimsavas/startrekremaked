@@ -662,83 +662,107 @@ export class Bridge {
     this.stage.text(r.x + 268, r.y + 21, "// SUB-SPACE ENERGY DISTRIBUTION", "#6f80a6", "10px ui-monospace, monospace", "left");
 
     const leftX = r.x + 16;
-    const leftW = 442;
-    const rightX = r.x + 480;
+    const leftW = 452;
+    const rightX = r.x + 496;
     const rightW = r.x + r.w - 16 - rightX;
 
-    // power routing legend
-    let y = r.y + 46;
-    this.stage.text(leftX, y + 4, "POWER ROUTING", "#ff9f43", "700 10px ui-monospace, monospace", "left");
-    const pill = (px: number, label: string, sign: string, col: string): void => {
-      ctx.fillStyle = "#13203a";
-      roundRect(ctx, px, y + 12, 128, 22, 6);
+    // POWER ROUTING CONTROL
+    this.stage.text(leftX, r.y + 44, "POWER ROUTING CONTROL", "#ff9f43", "700 10px ui-monospace, monospace", "left");
+    const routeRow = (y: number, label: string, chip: string, col: string, dir: number): void => {
+      ctx.fillStyle = "#0e1b30";
+      roundRect(ctx, leftX, y, 150, 24, 6);
       ctx.fill();
-      ctx.fillStyle = col;
-      roundRect(ctx, px, y + 12, 6, 22, 3);
+      ctx.strokeStyle = "#2a3c5e";
+      ctx.lineWidth = 1;
+      roundRect(ctx, leftX, y, 150, 24, 6);
+      ctx.stroke();
+      this.stage.text(leftX + 12, y + 16, label, "#8fd0ff", "700 12px ui-monospace, monospace", "left");
+      this.stage.text(leftX + 168, y + 17, dir > 0 ? "→" : "←", col, "700 18px ui-monospace, monospace", "center");
+      ctx.fillStyle = "#0e1b30";
+      roundRect(ctx, leftX + 188, y, 150, 24, 6);
       ctx.fill();
-      this.stage.text(px + 14, y + 27, label, WHITE, "700 11px ui-monospace, monospace", "left");
-      this.stage.text(px + 118, y + 27, sign, col, "700 13px ui-monospace, monospace", "right");
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.3;
+      roundRect(ctx, leftX + 188, y, 150, 24, 6);
+      ctx.stroke();
+      this.stage.text(leftX + 263, y + 16, chip, col, "700 12px ui-monospace, monospace", "center");
     };
-    pill(leftX + 150, "DIVERT", "+", "#6fd38a");
-    pill(leftX + 300, "BOOST", "-", "#ff7b7b");
+    routeRow(r.y + 52, "_DIVERT_", "+0250 UNITS", "#6fd38a", 1);
+    routeRow(r.y + 82, "_BOOST_", "-500 UNITS", "#ff7b7b", -1);
 
-    // subsystem allocation
-    y += 48;
-    this.stage.text(leftX, y, "SUBSYSTEM ALLOCATION", "#ff9f43", "700 10px ui-monospace, monospace", "left");
-    y += 10;
-    const rowH = (r.y + r.h - 16 - y) / 8;
-    SYSTEMS.forEach((name, i) => {
-      const yy = y + i * rowH + rowH / 2;
+    // SUBSYSTEM ALLOCATION
+    this.stage.text(leftX, r.y + 120, "SUBSYSTEM ALLOCATION", "#ff9f43", "700 10px ui-monospace, monospace", "left");
+    const names = ["SHIELDS", "L.R. SENSORS", "DAMAGE CONTROL", "PHOTON TORPEDO", "WARP DRIVE", "S.R. SENSORS", "COMPUTER CORE", "PHASERS"];
+    const top = r.y + 134;
+    const rowH = (r.y + r.h - 14 - top) / 4;
+    const colW = (leftW - 20) / 2;
+    for (let i = 0; i < 8; i++) {
+      const col = i < 4 ? 0 : 1;
+      const row = i % 4;
+      const cx = leftX + col * (colW + 20);
+      const cy = top + row * rowH + rowH / 2;
       const dmg = s.damage[i] ?? 0;
       const ok = dmg >= 0;
-      const frac = ok ? 1 : Math.max(0.1, 1 + dmg / 10);
-      ctx.fillStyle = "#0c1526";
-      roundRect(ctx, leftX, yy - rowH / 2 + 3, leftW, rowH - 6, 5);
-      ctx.fill();
-      this.stage.text(leftX + 12, yy + 4, name.toUpperCase(), ok ? "#cdd9f2" : "#ffb0b0", "11px ui-monospace, monospace", "left");
-      const bx = leftX + 192;
-      const bw = leftW - 268;
-      ctx.fillStyle = "#07101f";
-      roundRect(ctx, bx, yy - 5, bw, 10, 3);
-      ctx.fill();
+      const hot = names[i] === "WARP DRIVE";
       ctx.fillStyle = ok ? "#4f9fd6" : "#ff7b7b";
-      roundRect(ctx, bx, yy - 5, Math.max(4, bw * frac), 10, 3);
+      ctx.fillRect(cx, cy - 9, 5, 18);
+      ctx.fillStyle = hot ? "#2a2410" : "#0e1b30";
+      roundRect(ctx, cx + 10, cy - 11, colW - 74, 22, 5);
       ctx.fill();
-      this.stage.text(leftX + leftW - 12, yy + 4, ok ? "ONLINE" : "DMG", ok ? "#6fd38a" : "#ff7b7b", "700 10px ui-monospace, monospace", "right");
-    });
+      if (hot) {
+        ctx.strokeStyle = "#ffcc66";
+        ctx.lineWidth = 1.3;
+        roundRect(ctx, cx + 10, cy - 11, colW - 74, 22, 5);
+        ctx.stroke();
+      }
+      this.stage.text(cx + 18, cy + 4, names[i] ?? "", ok ? (hot ? "#ffcc66" : "#cdd9f2") : "#ffb0b0", "10px ui-monospace, monospace", "left");
+      const bx = cx + colW - 58;
+      const btn = (x: number, sym: string, c: string): void => {
+        ctx.fillStyle = "#13203a";
+        roundRect(ctx, x, cy - 11, 26, 22, 5);
+        ctx.fill();
+        ctx.strokeStyle = c;
+        ctx.lineWidth = 1;
+        roundRect(ctx, x, cy - 11, 26, 22, 5);
+        ctx.stroke();
+        this.stage.text(x + 13, cy + 5, sym, c, "700 14px ui-monospace, monospace", "center");
+      };
+      btn(bx, "+", "#6fd38a");
+      btn(bx + 30, "−", "#ff7b7b");
+    }
 
-    // right: stardate + energy readouts
+    // right column: STARDATE + big energy readouts
     ctx.fillStyle = "#0c1526";
-    roundRect(ctx, rightX, r.y + 46, rightW, 46, 8);
+    roundRect(ctx, rightX, r.y + 44, rightW, 44, 8);
     ctx.fill();
     ctx.strokeStyle = "#1d2d49";
     ctx.lineWidth = 1;
-    roundRect(ctx, rightX, r.y + 46, rightW, 46, 8);
+    roundRect(ctx, rightX, r.y + 44, rightW, 44, 8);
     ctx.stroke();
-    this.stage.text(rightX + 14, r.y + 64, "STARDATE", "#6f80a6", "9px ui-monospace, monospace", "left");
-    this.stage.text(rightX + 14, r.y + 84, s.stardate.toFixed(1), "#ffcc66", "700 22px ui-monospace, monospace", "left");
+    this.stage.text(rightX + 14, r.y + 62, "STARDATE", "#6fd0ff", "9px ui-monospace, monospace", "left");
+    this.stage.text(rightX + rightW - 14, r.y + 80, s.stardate.toFixed(1), "#ffcc66", "700 24px ui-monospace, monospace", "right");
 
     const readouts: [string, number, string][] = [
       ["SHIELD MATRIX", s.shields, "#6fa8ff"],
       ["RESERVE ENERGY", s.energy, "#ffcc66"],
       ["ENERGY CONSUMED", Math.max(0, MAX_ENERGY - s.energy - s.shields), "#ff7b7b"],
     ];
-    let ry = r.y + 104;
-    const rh = (r.y + r.h - 16 - ry) / 3;
-    readouts.forEach(([label, val, col]) => {
+    let ry = r.y + 100;
+    const rh = (r.y + r.h - 14 - ry) / 3;
+    for (const [label, val, col] of readouts) {
       const yy = ry + rh / 2;
-      this.stage.text(rightX + 14, yy - 8, label, "#8291b4", "9px ui-monospace, monospace", "left");
-      this.stage.text(rightX + 14, yy + 16, String(Math.round(val)), col, "700 20px ui-monospace, monospace", "left");
-      const mx = rightX + rightW * 0.46;
-      const mw = rightW * 0.54 - 14;
-      const segs = 12;
+      this.stage.text(rightX + 12, yy - 10, label, "#8291b4", "9px ui-monospace, monospace", "left");
+      this.stage.text(rightX + 12, yy + 18, String(Math.round(val)), col, "700 26px ui-monospace, monospace", "left");
+      const segs = 14;
+      const mx = rightX + 128;
+      const mw = rightW - 140;
       const filled = Math.round((Math.min(val, MAX_ENERGY) / MAX_ENERGY) * segs);
       for (let k = 0; k < segs; k++) {
         ctx.fillStyle = k < filled ? col : "#1b2740";
-        ctx.fillRect(mx + k * (mw / segs), yy - 7, mw / segs - 2, 14);
+        ctx.fillRect(mx + k * (mw / segs), yy - 2, mw / segs - 2, 14);
       }
       ry += rh;
-    });
+    }
   }
 
   private drawChart(s: GameState, scan: (number | null)[][]): void {
