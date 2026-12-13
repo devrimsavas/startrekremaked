@@ -2,16 +2,22 @@ import admiralUrl from "./img/admiral.png";
 import warbirdUrl from "./img/warbird.png";
 import enterpriseUrl from "./img/enterprise.png";
 import starbaseUrl from "./img/starbase.png";
-import planetUrl from "./img/planet.png";
 import titleUrl from "./img/title.jpg";
+import planet1Url from "./img/planet1.png";
+import planet2Url from "./img/planet2.png";
+import planet3Url from "./img/planet3.png";
+import planet4Url from "./img/planet4.png";
+import planet5Url from "./img/planet5.png";
+import planet6Url from "./img/planet6.png";
+import planet7Url from "./img/planet7.png";
 
 export interface GameImages {
   admiral: HTMLImageElement;
   warbird: HTMLImageElement;
   enterprise: HTMLImageElement;
   starbase: HTMLImageElement;
-  planet: HTMLImageElement;
   title: HTMLImageElement;
+  planets: HTMLImageElement[];
 }
 
 function load(src: string): Promise<HTMLImageElement> {
@@ -24,15 +30,16 @@ function load(src: string): Promise<HTMLImageElement> {
 }
 
 export async function loadImages(): Promise<GameImages> {
-  const [admiral, warbird, enterprise, starbase, planet, title] = await Promise.all([
+  const planetUrls = [planet1Url, planet2Url, planet3Url, planet4Url, planet5Url, planet6Url, planet7Url];
+  const [admiral, warbird, enterprise, starbase, title, ...planets] = await Promise.all([
     load(admiralUrl),
     load(warbirdUrl),
     load(enterpriseUrl),
     load(starbaseUrl),
-    load(planetUrl),
     load(titleUrl),
+    ...planetUrls.map(load),
   ]);
-  return { admiral, warbird, enterprise, starbase, planet, title };
+  return { admiral, warbird, enterprise, starbase, title, planets };
 }
 
 /** Draw an image scaled to fit (contain) inside a box, centered. */

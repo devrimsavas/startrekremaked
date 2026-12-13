@@ -237,7 +237,10 @@ export class Bridge {
       return;
     }
     if (s.sectors.some((row) => row?.includes("planet"))) {
-      drawContain(ctx, this.images.planet, v.x + v.w * 0.68, v.y + v.h * 0.52, v.w * 0.46, v.h * 0.9);
+      const planets = this.images.planets;
+      const idx = (s.quadrant.row * 7 + s.quadrant.col * 3) % planets.length;
+      const planet = planets[idx] ?? planets[0];
+      if (planet) drawContain(ctx, planet, v.x + v.w * 0.7, v.y + v.h * 0.5, v.w * 0.42, v.h * 0.88);
     }
   }
 
