@@ -518,12 +518,48 @@ export class Bridge {
   private drawLog(): void {
     const r = LAYOUT.message;
     this.panelBox(r, "BRIDGE COMMS");
-    let y = r.y + 50;
-    for (const l of this.log) {
-      for (const line of wrap(l.text, 88)) {
-        this.stage.text(r.x + 18, y, line, l.color, "14px ui-monospace, monospace");
-        y += 20;
+    const { ctx } = this.stage;
+    const speakerColor = (name: string): string => {
+      const n = name.toUpperCase();
+      if (n.startsWith("DATA")) return "#8ad28a";
+      if (n.startsWith("RIKER")) return "#ffcc66";
+      if (n.startsWith("LAFORGE") || n.startsWith("LA FORGE")) return "#d08fd0";
+      if (n.startsWith("WORF") || n.startsWith("TACTICAL")) return "#ff7b7b";
+      if (n.startsWith("HELM")) return "#6fa8ff";
+      if (n.startsWith("SHIELD")) return "#6fd0ff";
+      if (n.startsWith("ENGINE")) return "#ff9f43";
+      if (n.startsWith("CRUSHER")) return "#8ad2c0";
+      if (n.startsWith("TROI")) return "#c0a8ff";
+      if (n.startsWith("COMPUTER")) return "#8fd0ff";
+      return "#9fb3d9";
+    };
+    const x = r.x + 16;
+    const w = r.w - 32;
+    let y = r.y + 44;
+    for (const l of this.log.slice(-5)) {
+      const idx = l.text.indexOf(": ");
+      const speaker = idx > 0 ? l.text.slice(0, idx) : "";
+      const msg = idx > 0 ? l.text.slice(idx + 2) : l.text;
+      const col = speaker ? speakerColor(speaker) : l.color;
+      const wrapped = wrap(msg, 86);
+      const ch = (speaker ? 22 : 4) + wrapped.length * 20 + 14;
+      if (y + ch > r.y + r.h - 10) break;
+      ctx.fillStyle = "#0c1526";
+      roundRect(ctx, x, y, w, ch, 8);
+      ctx.fill();
+      ctx.fillStyle = col;
+      roundRect(ctx, x, y, 5, ch, 3);
+      ctx.fill();
+      let ty = y + 20;
+      if (speaker) {
+        this.stage.text(x + 16, ty, `${speaker.toUpperCase()}:`, col, "700 12px ui-monospace, monospace", "left");
+        ty += 22;
       }
+      for (const line of wrapped) {
+        this.stage.text(x + 16, ty, line, "#dbe6ff", "14px ui-monospace, monospace", "left");
+        ty += 20;
+      }
+      y += ch + 8;
     }
   }
 
