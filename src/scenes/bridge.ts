@@ -248,9 +248,9 @@ export class Bridge {
   /** 8x8 tactical grid geometry + the Enterprise's plotted position on it. */
   private navGridGeom(): { gx0: number; gy0: number; size: number; cell: number; sx: number; sy: number } {
     const r = LAYOUT.message;
-    const size = 176;
+    const size = 162;
     const gx0 = r.x + 24;
-    const gy0 = r.y + 20;
+    const gy0 = r.y + 36;
     const cell = size / 8;
     const s = this.s;
     const sx = gx0 + (s.sector.col - 0.5) * cell;
