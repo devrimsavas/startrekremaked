@@ -17,7 +17,7 @@ export interface Rect {
 /** Bridge layout in design coordinates. */
 export const LAYOUT = {
   header: { x: 0, y: 0, w: 1280, h: 58 },
-  viewscreen: { x: 190, y: 190, w: 692, h: 180 },
+  viewscreen: { x: 150, y: 72, w: 980, h: 300 },
   srs: { x: 24, y: 378, w: 400, h: 300 },
   message: { x: 444, y: 378, w: 812, h: 300 },
   menuBar: { x: 0, y: 684, w: 1280, h: 36 },
@@ -62,11 +62,11 @@ export class Stage {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d")!;
-    const bw = 104;
-    const gap = 6;
-    const y = LAYOUT.viewscreen.y + 8;
-    const h = 24;
-    const right = LAYOUT.viewscreen.x + LAYOUT.viewscreen.w - 8;
+    const bw = 116;
+    const gap = 8;
+    const y = 14;
+    const h = 30;
+    const right = DESIGN.w - 16;
     this.tools = [
       { key: "about", label: () => "ABOUT", rect: { x: right - bw, y, w: bw, h } },
       { key: "crt", label: () => `CRT: ${this.crtOn ? "ON" : "OFF"}`, rect: { x: right - 2 * bw - gap, y, w: bw, h } },
