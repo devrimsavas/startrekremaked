@@ -421,17 +421,56 @@ export class Bridge {
 
   private panelBox(r: { x: number; y: number; w: number; h: number }, label: string): void {
     const { ctx } = this.stage;
-    ctx.fillStyle = "#0b1322";
-    roundRect(ctx, r.x, r.y, r.w, r.h, 10);
+    // gradient body
+    const body = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
+    body.addColorStop(0, "#111d34");
+    body.addColorStop(0.5, "#0b1526");
+    body.addColorStop(1, "#070f1e");
+    ctx.fillStyle = body;
+    roundRect(ctx, r.x, r.y, r.w, r.h, 12);
     ctx.fill();
-    ctx.strokeStyle = "#1f2c46";
-    ctx.lineWidth = 2;
-    roundRect(ctx, r.x, r.y, r.w, r.h, 10);
+
+    // texture + bevel, clipped to the panel
+    ctx.save();
+    roundRect(ctx, r.x, r.y, r.w, r.h, 12);
+    ctx.clip();
+    ctx.fillStyle = "rgba(130,185,255,0.022)";
+    for (let y = r.y + 3; y < r.y + r.h; y += 3) ctx.fillRect(r.x, y, r.w, 1);
+    const topHi = ctx.createLinearGradient(r.x, r.y, r.x, r.y + 44);
+    topHi.addColorStop(0, "rgba(150,195,255,0.10)");
+    topHi.addColorStop(1, "rgba(150,195,255,0)");
+    ctx.fillStyle = topHi;
+    ctx.fillRect(r.x, r.y, r.w, 44);
+    const botSh = ctx.createLinearGradient(r.x, r.y + r.h - 46, r.x, r.y + r.h);
+    botSh.addColorStop(0, "rgba(0,0,0,0)");
+    botSh.addColorStop(1, "rgba(0,0,0,0.32)");
+    ctx.fillStyle = botSh;
+    ctx.fillRect(r.x, r.y + r.h - 46, r.w, 46);
+    ctx.restore();
+
+    // glowing border
+    ctx.save();
+    ctx.shadowColor = "rgba(90,160,255,0.3)";
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = "#2a3c5e";
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, r.x, r.y, r.w, r.h, 12);
     ctx.stroke();
-    ctx.fillStyle = "#b07bd0";
-    roundRect(ctx, r.x + 10, r.y + 8, 14 + label.length * 7.4, 18, 8);
+    ctx.restore();
+
+    // label pill with gradient + glow
+    const pw = 16 + label.length * 7.4;
+    const pill = ctx.createLinearGradient(r.x + 10, r.y + 8, r.x + 10, r.y + 26);
+    pill.addColorStop(0, "#c891e2");
+    pill.addColorStop(1, "#9a63c0");
+    ctx.save();
+    ctx.shadowColor = "rgba(176,123,208,0.55)";
+    ctx.shadowBlur = 7;
+    ctx.fillStyle = pill;
+    roundRect(ctx, r.x + 10, r.y + 8, pw, 18, 8);
     ctx.fill();
-    this.stage.text(r.x + 17, r.y + 21, label, "#180f22", "700 11px ui-monospace, monospace");
+    ctx.restore();
+    this.stage.text(r.x + 18, r.y + 21, label, "#180f22", "700 11px ui-monospace, monospace");
   }
 
   private drawLog(): void {

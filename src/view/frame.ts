@@ -10,25 +10,40 @@ export function drawChrome(stage: Stage, title: string): void {
   const { ctx } = stage;
 
   // header
-  ctx.fillStyle = "#0a1120";
+  const hg = ctx.createLinearGradient(0, 0, 0, LAYOUT.header.h);
+  hg.addColorStop(0, "#0e1728");
+  hg.addColorStop(1, "#070d18");
+  ctx.fillStyle = hg;
   ctx.fillRect(LAYOUT.header.x, LAYOUT.header.y, LAYOUT.header.w, LAYOUT.header.h);
   ctx.fillStyle = GOLD;
   ctx.fillRect(0, 0, 10, LAYOUT.header.h);
   stage.text(24, 24, title, GOLD, "700 16px ui-monospace, monospace");
-  ctx.strokeStyle = "#1f2c46";
-  ctx.lineWidth = 1;
+  ctx.save();
+  ctx.shadowColor = "rgba(90,160,255,0.4)";
+  ctx.shadowBlur = 6;
+  ctx.strokeStyle = "#2a3c5e";
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(0, LAYOUT.header.h - 1);
   ctx.lineTo(LAYOUT.header.w, LAYOUT.header.h - 1);
   ctx.stroke();
+  ctx.restore();
 
-  // viewscreen bezel
+  // viewscreen bezel (metallic, with glow)
   const v = LAYOUT.viewscreen;
+  ctx.save();
+  ctx.shadowColor = "rgba(80,140,230,0.3)";
+  ctx.shadowBlur = 14;
   ctx.strokeStyle = STEEL;
   ctx.lineWidth = 8;
   roundRect(ctx, v.x - 6, v.y - 6, v.w + 12, v.h + 12, 16);
   ctx.stroke();
-  ctx.strokeStyle = "#2a3b5a";
+  ctx.restore();
+  ctx.strokeStyle = "rgba(192,212,246,0.5)";
+  ctx.lineWidth = 2;
+  roundRect(ctx, v.x - 6, v.y - 6, v.w + 12, v.h + 12, 16);
+  ctx.stroke();
+  ctx.strokeStyle = "#223650";
   ctx.lineWidth = 2;
   roundRect(ctx, v.x, v.y, v.w, v.h, 10);
   ctx.stroke();
