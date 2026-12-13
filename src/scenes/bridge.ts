@@ -252,19 +252,45 @@ export class Bridge {
   private drawSrs(s: GameState): void {
     const r = LAYOUT.srs;
     this.panelBox(r, "SHORT-RANGE SENSORS");
-    const pad = 30;
-    const top = r.y + 44;
-    const gsize = Math.min(r.w - pad - 24, r.h - 44 - 28);
+    const { ctx } = this.stage;
+    const t = performance.now() / 1000;
+    const TAU = Math.PI * 2;
+
+    const pad = 34;
+    const gsize = Math.min(r.w - pad - 118, r.h - 48 - 24);
     const cell = gsize / 8;
     const gx = r.x + pad;
-    const gy = top;
-    const { ctx } = this.stage;
-    // coordinate labels
+    const gy = r.y + 48;
+    const ccx = gx + gsize / 2;
+    const ccy = gy + gsize / 2;
+
+    // distinct deep-blue scope field with a glowing frame
+    const field = ctx.createLinearGradient(gx, gy, gx, gy + gsize);
+    field.addColorStop(0, "#0a2140");
+    field.addColorStop(1, "#061020");
+    ctx.fillStyle = field;
+    roundRect(ctx, gx - 6, gy - 6, gsize + 12, gsize + 12, 10);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(90,200,255,0.5)";
+    ctx.lineWidth = 2;
+    roundRect(ctx, gx - 6, gy - 6, gsize + 12, gsize + 12, 10);
+    ctx.stroke();
+
+    // coordinate labels (1-8)
     for (let i = 1; i <= 8; i++) {
-      this.stage.text(gx + (i - 0.5) * cell, gy - 6, String(i), MUTED, "11px ui-monospace, monospace", "center");
-      this.stage.text(gx - 14, gy + (i - 0.5) * cell + 4, String(i), MUTED, "11px ui-monospace, monospace", "center");
+      this.stage.text(gx + (i - 0.5) * cell, gy - 11, String(i), "#6fd0ff", "700 11px ui-monospace, monospace", "center");
+      this.stage.text(gx - 16, gy + (i - 0.5) * cell + 4, String(i), "#6fd0ff", "700 11px ui-monospace, monospace", "center");
     }
-    ctx.strokeStyle = "#1b2b4a";
+
+    // everything inside the grid is clipped to the rounded field
+    ctx.save();
+    roundRect(ctx, gx - 4, gy - 4, gsize + 8, gsize + 8, 8);
+    ctx.clip();
+
+    // glowing grid lines
+    ctx.shadowColor = "rgba(90,200,255,0.5)";
+    ctx.shadowBlur = 4;
+    ctx.strokeStyle = "rgba(90,200,255,0.32)";
     ctx.lineWidth = 1;
     for (let i = 0; i <= 8; i++) {
       ctx.beginPath();
@@ -274,15 +300,58 @@ export class Bridge {
       ctx.lineTo(gx + gsize, gy + i * cell);
       ctx.stroke();
     }
+    ctx.shadowBlur = 0;
+
+    // rotating radar sweep
+    const sweep = (t * 0.8) % TAU;
+    ctx.beginPath();
+    ctx.moveTo(ccx, ccy);
+    ctx.arc(ccx, ccy, gsize, sweep - 0.45, sweep);
+    ctx.closePath();
+    const wedge = ctx.createRadialGradient(ccx, ccy, 0, ccx, ccy, gsize);
+    wedge.addColorStop(0, "rgba(110,220,255,0.14)");
+    wedge.addColorStop(1, "rgba(110,220,255,0)");
+    ctx.fillStyle = wedge;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(150,235,255,0.35)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ccx, ccy);
+    ctx.lineTo(ccx + Math.cos(sweep) * gsize, ccy + Math.sin(sweep) * gsize);
+    ctx.stroke();
+
+    // contacts: identity reads from the shape, reticle for hostiles, ring for own ship
     const map: Record<string, ObjectKind | undefined> = { ship: "enterprise", enemy: "enemy", starbase: "starbase", star: "star", planet: "planet" };
     for (let row = 1; row <= 8; row++) {
       for (let col = 1; col <= 8; col++) {
         const kind = map[s.sectors[row - 1]?.[col - 1] ?? ""];
-        if (kind) drawObject(ctx, gx + (col - 0.5) * cell, gy + (row - 0.5) * cell, cell * 0.42, kind);
+        if (!kind) continue;
+        const x = gx + (col - 0.5) * cell;
+        const y = gy + (row - 0.5) * cell;
+        if (kind === "enemy") {
+          ctx.strokeStyle = "#ff7b7b";
+          ctx.lineWidth = 1.3;
+          ctx.strokeRect(x - cell * 0.42, y - cell * 0.42, cell * 0.84, cell * 0.84);
+        } else if (kind === "enterprise") {
+          ctx.strokeStyle = "rgba(120,220,255,0.7)";
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(x, y, cell * 0.52, 0, TAU);
+          ctx.stroke();
+        }
+        drawObject(ctx, x, y, cell * 0.42, kind);
       }
     }
-    this.stage.text(gx + gsize + 12, gy + 12, quadrantName(s.quadrant.row, s.quadrant.col).trim(), CYAN, "12px ui-monospace, monospace");
-    this.stage.text(gx + gsize + 12, gy + 30, `Sector ${s.sector.col},${s.sector.row}`, MUTED, "11px ui-monospace, monospace");
+    ctx.restore();
+
+    // right-hand readout column
+    const x0 = gx + gsize + 18;
+    this.stage.text(x0, gy + 4, "TACTICAL GRID", "#6fd0ff", "700 10px ui-monospace, monospace", "left");
+    this.stage.text(x0, gy + 19, "// SCAN ACTIVE", "#4a6a90", "9px ui-monospace, monospace", "left");
+    this.stage.text(x0, gy + 48, quadrantName(s.quadrant.row, s.quadrant.col).trim(), CYAN, "13px ui-monospace, monospace", "left");
+    this.stage.text(x0, gy + 66, `Sector ${s.sector.col},${s.sector.row}`, MUTED, "11px ui-monospace, monospace", "left");
+    this.stage.text(x0, gy + 98, "HOSTILES HERE", MUTED, "9px ui-monospace, monospace", "left");
+    this.stage.text(x0, gy + 116, String(s.enemiesHere), s.enemiesHere > 0 ? "#ff7b7b" : "#6fd38a", "700 18px ui-monospace, monospace", "left");
   }
 
   // ---- the main command panel (changes per command)
