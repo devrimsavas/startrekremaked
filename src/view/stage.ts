@@ -49,6 +49,7 @@ export class Stage {
   private frameFn: FrameFn | null = null;
 
   private slots: (MenuSlot | null)[] = new Array(10).fill(null);
+  private hotspots: { x: number; y: number; r: number; slot: number }[] = [];
   private menuResolver: ((slot: number) => void) | null = null;
   private keyResolvers: { accept: (k: KeyInput) => boolean; resolve: (k: KeyInput) => void }[] = [];
 
@@ -70,7 +71,7 @@ export class Stage {
     this.tools = [
       { key: "about", label: () => "ABOUT", rect: { x: right - bw, y, w: bw, h } },
       { key: "crt", label: () => `CRT: ${this.crtOn ? "ON" : "OFF"}`, rect: { x: right - 2 * bw - gap, y, w: bw, h } },
-      { key: "zoom", label: () => `ZOOM: ${this.zoomFill ? "FILL" : "FIT"}`, rect: { x: right - 3 * bw - 2 * gap, y, w: bw, h } },
+      { key: "zoom", label: () => `ZOOM: ${this.zoomFill ? "IN" : "FIT"}`, rect: { x: right - 3 * bw - 2 * gap, y, w: bw, h } },
       { key: "sound", label: () => `SOUND: ${this.soundOn ? "ON" : "OFF"}`, rect: { x: right - 4 * bw - 3 * gap, y, w: bw, h } },
     ];
     this.resize();
@@ -89,9 +90,9 @@ export class Stage {
     const ch = this.canvas.clientHeight || window.innerHeight;
     this.canvas.width = Math.round(cw * dpr);
     this.canvas.height = Math.round(ch * dpr);
-    const fit = Math.min(this.canvas.width / DESIGN.w, this.canvas.height / DESIGN.h);
-    const fill = Math.max(this.canvas.width / DESIGN.w, this.canvas.height / DESIGN.h);
-    this.scale = this.zoomFill ? fill : fit;
+    // The stage is ALWAYS fit so the navbar and menu bar stay fully on screen.
+    // The ZOOM control only magnifies the viewscreen content (see Bridge.frame).
+    this.scale = Math.min(this.canvas.width / DESIGN.w, this.canvas.height / DESIGN.h);
     this.offX = (this.canvas.width - DESIGN.w * this.scale) / 2;
     this.offY = (this.canvas.height - DESIGN.h * this.scale) / 2;
   }
@@ -201,14 +202,25 @@ export class Stage {
 
   setMenu(slots: Record<number, string>): void {
     this.slots = new Array(10).fill(null);
+    this.hotspots = [];
     for (const [k, label] of Object.entries(slots)) {
       const i = Number(k) - 1;
       if (i >= 0 && i < 10) this.slots[i] = { label };
     }
   }
 
+  /**
+   * Register clickable circular targets inside a panel (compass points, knobs,
+   * action chips). Each resolves the current menu like its number key, so the
+   * same slot works from the panel, the bottom bar and the keyboard.
+   */
+  setHotspots(spots: { x: number; y: number; r: number; slot: number }[]): void {
+    this.hotspots = spots;
+  }
+
   clearMenu(): void {
     this.slots = new Array(10).fill(null);
+    this.hotspots = [];
   }
 
   waitMenu(): Promise<number> {
@@ -226,7 +238,8 @@ export class Stage {
   }
 
   private chooseSlot(slot: number): void {
-    if (!this.slots[slot - 1]) return;
+    const valid = !!this.slots[slot - 1] || this.hotspots.some((h) => h.slot === slot);
+    if (!valid) return;
     const r = this.menuResolver;
     if (r) {
       this.menuResolver = null;
@@ -303,6 +316,13 @@ export class Stage {
         return;
       }
     }
+    // in-panel hotspots (compass points, knobs, action chips)
+    for (const hs of this.hotspots) {
+      if (Math.hypot(p.x - hs.x, p.y - hs.y) <= hs.r) {
+        this.chooseSlot(hs.slot);
+        return;
+      }
+    }
     // menu bar
     const bar = LAYOUT.menuBar;
     if (p.y >= bar.y && p.y <= bar.y + bar.h) {
@@ -315,6 +335,7 @@ export class Stage {
     const p = this.toDesign(e.clientX, e.clientY);
     let pointer = false;
     for (const t of this.tools) if (inside(p, t.rect)) pointer = true;
+    for (const hs of this.hotspots) if (Math.hypot(p.x - hs.x, p.y - hs.y) <= hs.r) pointer = true;
     const bar = LAYOUT.menuBar;
     if (p.y >= bar.y && p.y <= bar.y + bar.h) {
       const slot = Math.floor((p.x - bar.x) / (bar.w / 10));
@@ -328,10 +349,8 @@ export class Stage {
       this.soundOn = !this.soundOn;
       if (this.soundOn) this.playSound("select");
     } else if (key === "crt") this.crtOn = !this.crtOn;
-    else if (key === "zoom") {
-      this.zoomFill = !this.zoomFill;
-      this.resize();
-    } else if (key === "about") this.aboutOpen = true;
+    else if (key === "zoom") this.zoomFill = !this.zoomFill; // viewscreen-only magnify; no stage resize
+    else if (key === "about") this.aboutOpen = true;
   }
 
   // ----------------------------------------------------------- sound

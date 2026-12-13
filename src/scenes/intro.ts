@@ -69,14 +69,25 @@ export type IntroResult = "opened" | "ignored";
 type Line = { text: string; color: string };
 type Typing = { full: string; shown: number } | null;
 
-function drawCockpit(stage: Stage, img: HTMLImageElement): void {
+/** Caption panel geometry — a wide band along the bottom, clear of the admiral. */
+const CAP = { x: 80, y: 496, w: DESIGN.w - 160, h: 188 };
+
+/** Full-screen "incoming transmission" backdrop: deep gradient, UFP watermark, drifting stars. */
+function drawBackdrop(stage: Stage, star: Starfield): void {
   const { ctx } = stage;
-  ctx.fillStyle = "#02040a";
+  const g = ctx.createLinearGradient(0, 0, 0, DESIGN.h);
+  g.addColorStop(0, "#060d1c");
+  g.addColorStop(0.55, "#04080f");
+  g.addColorStop(1, "#01030a");
+  ctx.fillStyle = g;
   ctx.fillRect(0, 0, DESIGN.w, DESIGN.h);
-  const Z = 1.22;
-  const dw = DESIGN.w * Z;
-  const dh = DESIGN.h * Z;
-  ctx.drawImage(img, (DESIGN.w - dw) / 2, (DESIGN.h - dh) / 2, dw, dh);
+  // faint drifting stars across the whole screen
+  star.draw(ctx, { x: 0, y: LAYOUT.header.h, w: DESIGN.w, h: CAP.y - LAYOUT.header.h }, 0.04);
+  // large emblem watermark behind the subject
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  drawEmblem(ctx, DESIGN.w / 2, 270, 150);
+  ctx.restore();
 }
 
 function drawHeaderBar(stage: Stage): void {
@@ -90,7 +101,17 @@ function drawHeaderBar(stage: Stage): void {
   ctx.fillStyle = "#ff9f43";
   ctx.fillRect(0, 0, 10, h.h);
   stage.text(24, 24, "STAR TREK  ·  THE ROMULAN ENCROACHMENT", "#ff9f43", "700 16px ui-monospace, monospace");
-  stage.text(24, 46, "SUB-SPACE TRANSMISSION DECK  //  AUDIO-VISUAL REPLAY", "#6f80a6", "12px ui-monospace, monospace");
+  stage.text(24, 46, "SUB-SPACE TRANSMISSION  //  PRIORITY-ONE CHANNEL", "#6f80a6", "12px ui-monospace, monospace");
+  // live "REC" telemetry on the right
+  const t = performance.now() / 1000;
+  if (Math.floor(t * 1.5) % 2 === 0) {
+    ctx.fillStyle = "#ff5a5a";
+    ctx.beginPath();
+    ctx.arc(DESIGN.w - 120, 24, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  stage.text(DESIGN.w - 108, 28, "REC", "#ff8a8a", "700 13px ui-monospace, monospace");
+  stage.text(DESIGN.w - 24, 28, "LINK ●", "#6fd38a", "700 12px ui-monospace, monospace", "right");
   ctx.strokeStyle = "#2a3c5e";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -99,35 +120,54 @@ function drawHeaderBar(stage: Stage): void {
   ctx.stroke();
 }
 
+/** A terminal-style caption panel that types the message out, never overflowing. */
 function drawTransmission(stage: Stage, lines: Line[], typing: Typing, repeatHint: boolean): void {
   const { ctx } = stage;
-  const v = LAYOUT.viewscreen;
-  const bw = v.w - 120;
-  const bx = v.x + 60;
-  const bh = 128;
-  const by = v.y + v.h - bh - 18;
-  ctx.fillStyle = "rgba(5,14,26,0.85)";
-  roundRect(ctx, bx, by, bw, bh, 10);
+  // panel body
+  ctx.fillStyle = "rgba(5,13,24,0.92)";
+  roundRect(ctx, CAP.x, CAP.y, CAP.w, CAP.h, 12);
   ctx.fill();
-  ctx.strokeStyle = "#5fd0ff";
+  ctx.strokeStyle = "#2f6fb0";
   ctx.lineWidth = 1.5;
-  roundRect(ctx, bx, by, bw, bh, 10);
+  roundRect(ctx, CAP.x, CAP.y, CAP.w, CAP.h, 12);
   ctx.stroke();
-  let y = by + 28;
-  const x = bx + 22;
+  // subtle terminal scanlines inside the panel
+  ctx.save();
+  roundRect(ctx, CAP.x, CAP.y, CAP.w, CAP.h, 12);
+  ctx.clip();
+  ctx.fillStyle = "rgba(90,200,255,0.03)";
+  for (let yy = CAP.y + 4; yy < CAP.y + CAP.h; yy += 4) ctx.fillRect(CAP.x, yy, CAP.w, 1);
+  ctx.restore();
+
+  const x = CAP.x + 26;
+  let y = CAP.y + 34;
   for (const l of lines) {
-    stage.text(x, y, l.text, l.color, "700 14px ui-monospace, monospace");
-    y += 22;
+    stage.text(x, y, l.text, l.color, "700 15px ui-monospace, monospace");
+    y += 26;
   }
   if (typing) {
     const shown = typing.full.slice(0, Math.floor(typing.shown));
-    for (const line of wrap(shown, 82)) {
-      stage.text(x, y, line, "#dbe6ff", "14px ui-monospace, monospace");
-      y += 20;
-    }
+    const wrapped = wrap(shown, 104);
+    wrapped.forEach((line, i) => {
+      stage.text(x + 14, y, line, "#dbe6ff", "15px ui-monospace, monospace");
+      // blinking block cursor at the end of the last visible line
+      if (i === wrapped.length - 1) {
+        const done = typing.shown >= typing.full.length;
+        const blink = Math.floor(performance.now() / 350) % 2 === 0;
+        if (!done || blink) {
+          const w = ctx.measureText(line).width;
+          ctx.fillStyle = "#7fe08a";
+          ctx.fillRect(x + 14 + w + 3, y - 12, 9, 15);
+        }
+      }
+      y += 22;
+    });
+    // left margin "prompt" ticks
+    ctx.fillStyle = "#2f6fb0";
+    stage.text(x - 2, CAP.y + 60, ">", "#2f6fb0", "700 15px ui-monospace, monospace");
   }
   if (repeatHint) {
-    stage.text(bx + bw - 22, by + bh - 12, "PRESS  1  TO CONTINUE", "#ff9f43", "600 12px ui-monospace, monospace", "right");
+    stage.text(CAP.x + CAP.w - 22, CAP.y + CAP.h - 14, "PRESS  1  TO CONTINUE", "#ff9f43", "600 12px ui-monospace, monospace", "right");
   }
 }
 
@@ -138,23 +178,27 @@ export async function runIntro(stage: Stage, star: Starfield, game: Game, images
   let typing: Typing = null;
 
   const drawAdmiralScene = (): void => {
-    const v = LAYOUT.viewscreen;
-    drawEmblem(stage.ctx, v.x + 150, v.y + v.h / 2 - 12, 62);
-    drawEmblem(stage.ctx, v.x + v.w - 150, v.y + v.h / 2 - 12, 62);
-    drawContain(stage.ctx, images.admiral, v.x + v.w / 2, v.y + v.h / 2 + 10, v.w * 0.4, v.h * 1.1);
+    // admiral shown FULLY, above the caption panel, with a soft spotlight behind
+    const cx = DESIGN.w / 2;
+    const regionTop = LAYOUT.header.h + 6;
+    const cy = (regionTop + CAP.y) / 2;
+    const glow = stage.ctx.createRadialGradient(cx, cy, 20, cx, cy, 260);
+    glow.addColorStop(0, "rgba(70,130,200,0.22)");
+    glow.addColorStop(1, "rgba(70,130,200,0)");
+    stage.ctx.fillStyle = glow;
+    stage.ctx.fillRect(0, regionTop, DESIGN.w, CAP.y - regionTop);
+    drawContain(stage.ctx, images.admiral, cx, cy + 6, 380, CAP.y - regionTop - 10);
   };
 
   const render = (): void => {
-    const v = LAYOUT.viewscreen;
-    drawCockpit(stage, images.bridge);
-    if (!admiralShown) star.draw(stage.ctx, v, 0.05);
+    drawBackdrop(stage, star);
     if (admiralShown) drawAdmiralScene();
     drawHeaderBar(stage);
     drawTransmission(stage, lines, typing, admiralShown);
   };
 
   stage.onFrame((dt) => {
-    star.update(dt, 0.05);
+    star.update(dt, 0.04);
     render();
   });
 

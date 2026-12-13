@@ -1,5 +1,5 @@
-import { Game, SYSTEMS, quadrantName, COURSE_VECTORS, MAX_ENERGY } from "../game";
-import type { GameEvent, GameState } from "../game";
+import { Game, SYSTEMS, System, quadrantName, COURSE_VECTORS, MAX_ENERGY, ENERGY_UNIT } from "../game";
+import type { GameEvent, GameState, SystemId } from "../game";
 import { drawChrome } from "../view/frame";
 import { DESIGN, LAYOUT, roundRect, type Stage } from "../view/stage";
 import { Starfield } from "../view/starfield";
@@ -86,37 +86,39 @@ export class Bridge {
     switch (sel) {
       case 1: {
         // NAV — impulse manoeuvre (course + distance in sectors)
-        const p: Panel = { kind: "nav", mode: "impulse", course: null, prompt: "SELECT COURSE", unit: "SECTORS" };
+        const p: Panel = { kind: "nav", mode: "impulse", course: null, prompt: "TAP A HEADING ON THE COMPASS", unit: "SECTORS" };
         this.panel = p;
-        const course = await this.pick(8);
+        const course = await this.navPick("course");
         if (course === 0) return;
         p.course = course;
-        p.prompt = "SELECT DISTANCE (SECTORS)";
-        const dist = await this.pick(8);
+        p.prompt = "TAP A DISTANCE (SECTORS)";
+        const dist = await this.navPick("distance");
         if (dist === 0) return;
         this.stage.playSound("warp");
+        this.warpFx = 0.9;
         this.act(g.navigate(course, dist, { kind: "impulse" }));
         if (this.s.docked) this.act(g.repairAtStarbase());
         break;
       }
       case 5: {
         // WARP — faster-than-light jump (course + distance in quadrants)
-        const p: Panel = { kind: "nav", mode: "warp", course: null, prompt: "SELECT COURSE", unit: "QUADRANTS" };
+        const p: Panel = { kind: "nav", mode: "warp", course: null, prompt: "TAP A HEADING ON THE COMPASS", unit: "QUADRANTS" };
         this.panel = p;
-        const course = await this.pick(8);
+        const course = await this.navPick("course");
         if (course === 0) return;
         p.course = course;
-        p.prompt = "SELECT DISTANCE (QUADRANTS)";
-        const dist = await this.pick(8);
+        p.prompt = "TAP A DISTANCE (QUADRANTS)";
+        const dist = await this.navPick("distance");
         if (dist === 0) return;
         this.stage.playSound("warp");
-        this.warpFx = 1.1;
+        this.warpFx = 1.4;
         this.act(g.navigate(course, dist, { kind: "warp", factor: 5 }));
         if (this.s.docked) this.act(g.repairAtStarbase());
         break;
       }
       case 3: {
-        // WEAPONS — choose phasers or photon torpedoes
+        // WEAPONS — show the tactical/weapons panel, then choose phasers or torpedoes
+        this.panel = { kind: "weapons", targets: this.s.enemiesHere };
         const w = await this.pickLabels(["PHASERS", "TORPEDO"]);
         if (w === 0) return;
         if (w === 1) {
@@ -125,7 +127,6 @@ export class Bridge {
             this.push({ text: "WORF: Phasers unavailable — insufficient energy.", color: "#ff7b7b" });
             break;
           }
-          this.panel = { kind: "weapons", targets: this.s.enemiesHere };
           const pick = await this.pickLabels(["QUARTER", "HALF", "THREE-QTR", "FULL"]);
           if (pick === 0) return;
           const units = Math.max(1, Math.round((max * pick) / 4));
@@ -133,9 +134,9 @@ export class Bridge {
           this.flash = 0.25;
           this.act(g.firePhasers(units));
         } else {
-          const p: Panel = { kind: "nav", mode: "torpedo", course: null, prompt: "TORPEDO COURSE", unit: "" };
+          const p: Panel = { kind: "nav", mode: "torpedo", course: null, prompt: "TAP A FIRING HEADING", unit: "" };
           this.panel = p;
-          const course = await this.pick(8);
+          const course = await this.navPick("course");
           if (course === 0) return;
           p.course = course;
           this.stage.playSound("fire");
@@ -145,16 +146,24 @@ export class Bridge {
         break;
       }
       case 4: {
-        // SHIELDS — hands-on manual control (adjust up/down, stays open until EXIT)
+        // SHIELDS — hands-on manual control. setShields takes a value in ENERGY_UNIT
+        // steps (0..total units), NOT raw energy, so we convert; one press nudges
+        // the matrix by a few units for a smooth, gradual raise/lower that holds.
         this.panel = { kind: "shields" };
         for (;;) {
-          this.stage.setMenu({ 1: "- LOWER", 2: "+ RAISE", 10: "EXIT" });
+          this.stage.setMenu({ 1: "–  LOWER", 2: "+  RAISE", 10: "EXIT" });
+          const k = this.shieldKnobs();
+          this.stage.setHotspots([
+            { x: k.lower.x, y: k.lower.y, r: k.lower.r, slot: 1 },
+            { x: k.raise.x, y: k.raise.y, r: k.raise.r, slot: 2 },
+          ]);
           const c = await this.stage.waitMenu();
           if (c === 10 || c === 0) break;
-          const total = this.s.shields + this.s.energy;
-          const step = Math.max(1, Math.round(total * 0.1));
-          const next = c === 1 ? Math.max(0, this.s.shields - step) : Math.min(total, this.s.shields + step);
-          this.act(g.setShields(Math.round(next)));
+          const totalUnits = Math.round((this.s.shields + this.s.energy) / ENERGY_UNIT);
+          const curUnits = Math.round(this.s.shields / ENERGY_UNIT);
+          const step = Math.max(1, Math.round(totalUnits * 0.06)); // ~6% per press — gradual
+          const next = c === 1 ? Math.max(0, curUnits - step) : Math.min(totalUnits, curUnits + step);
+          this.act(g.setShields(next));
         }
         break;
       }
@@ -173,10 +182,38 @@ export class Bridge {
         break;
       }
       case 8: {
-        // STATUS — engineering / power distribution
+        // STATUS / ENGINEERING — DIVERT pulls power from a healthy system into the
+        // reserve; BOOST spends reserve to repair the most-damaged system. Both are
+        // live: the panel stays open and the readouts update after each action.
         this.panel = { kind: "damage" };
-        this.stage.setMenu({ 1: "CLOSE" });
-        await this.stage.waitMenu();
+        for (;;) {
+          this.stage.setMenu({ 1: "DIVERT →", 2: "← BOOST", 10: "CLOSE" });
+          const b = this.damageButtons();
+          this.stage.setHotspots([
+            { x: b.divert.x, y: b.divert.y, r: b.divert.r, slot: 1 },
+            { x: b.boost.x, y: b.boost.y, r: b.boost.r, slot: 2 },
+          ]);
+          const c = await this.stage.waitMenu();
+          if (c === 10 || c === 0) break;
+          if (c === 1) {
+            const sys = this.divertableSystem();
+            if (!sys) {
+              this.push({ text: "ENGINEERING: No system can spare power right now.", color: "#ffcc66" });
+            } else {
+              const res = g.divert(sys);
+              this.consume(res.events);
+              if (res.ok) this.push({ text: `ENGINEERING: Power diverted from ${SYSTEMS[sys - 1]} to reserve.`, color: "#6fd38a" });
+            }
+          } else {
+            const sys = this.mostDamagedSystem();
+            if (!sys) this.push({ text: "LaFORGE: All systems nominal — nothing to repair.", color: "#8ad28a" });
+            else if (!g.canBoost()) this.push({ text: "ENGINEERING: Not enough reserve to boost repairs.", color: "#ffcc66" });
+            else {
+              this.act(g.boost(sys));
+              this.push({ text: `LaFORGE: Boosting repairs on ${SYSTEMS[sys - 1]}.`, color: "#6fd38a" });
+            }
+          }
+        }
         break;
       }
       case 6:
@@ -196,14 +233,37 @@ export class Bridge {
     }
   }
 
-  /** Show a 1..n number menu and return the choice (0 if cancelled). */
-  private async pick(n: number): Promise<number> {
-    const slots: Record<number, string> = {};
-    for (let i = 1; i <= n; i++) slots[i] = "";
-    slots[10] = "CANCEL";
-    this.stage.setMenu(slots);
+  /**
+   * Helm-style selection: the bottom bar shows only CANCEL, and the choice is
+   * made by tapping the compass heading (course) or a distance chip inside the
+   * NAVIGATION panel — no row of "car-gear" number buttons. Keys 1-8 still work.
+   */
+  private async navPick(phase: "course" | "distance"): Promise<number> {
+    this.stage.setMenu({ 10: "CANCEL" });
+    this.stage.setHotspots(phase === "course" ? this.compassHotspots() : this.distanceHotspots());
     const sel = await this.stage.waitMenu();
     return sel === 10 ? 0 : sel;
+  }
+
+  /** The eight compass heading targets, matching the rosette drawn in drawNav. */
+  private compassHotspots(): { x: number; y: number; r: number; slot: number }[] {
+    const r = LAYOUT.message;
+    const cx = r.x + 150;
+    const cy = r.y + r.h / 2 + 10;
+    const spread = 78;
+    return Array.from({ length: 8 }, (_, i) => {
+      const vec = COURSE_VECTORS[i]!;
+      return { x: cx + vec[1] * spread, y: cy + vec[0] * spread, r: 19, slot: i + 1 };
+    });
+  }
+
+  /** The eight distance chips, matching the strip drawn in drawNav. */
+  private distanceHotspots(): { x: number; y: number; r: number; slot: number }[] {
+    const r = LAYOUT.message;
+    const x0 = r.x + 330;
+    const gap = 52;
+    const y = r.y + r.h - 32;
+    return Array.from({ length: 8 }, (_, i) => ({ x: x0 + i * gap, y, r: 18, slot: i + 1 }));
   }
 
   private async pickLabels(labels: string[]): Promise<number> {
@@ -269,9 +329,30 @@ export class Bridge {
       ctx.drawImage(this.images.bridge, (DESIGN.w - dw) / 2, (DESIGN.h - dh) / 2, dw, dh);
       ctx.restore();
     }
-    this.star.update(dt, speed);
-    this.star.draw(this.stage.ctx, v, speed);
-    if (this.warpFx <= 0) this.drawViewscreenSubject(s, v);
+    // Viewscreen content (starfield + subject) — the ONLY thing the ZOOM control
+    // magnifies, so the navbar and panels stay put. Clipped to the window.
+    {
+      const ctx = this.stage.ctx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(v.x, v.y, v.w, v.h);
+      ctx.clip();
+      if (this.stage.zoomFill) {
+        const zx = v.x + v.w / 2;
+        const zy = v.y + v.h / 2;
+        ctx.translate(zx, zy);
+        ctx.scale(1.45, 1.45);
+        ctx.translate(-zx, -zy);
+      }
+      this.star.update(dt, speed);
+      if (this.warpFx > 0) {
+        this.star.drawWarp(ctx, v, performance.now() / 1000);
+      } else {
+        this.star.draw(ctx, v, speed);
+        this.drawViewscreenSubject(s, v);
+      }
+      ctx.restore();
+    }
     if (this.flash > 0) {
       this.stage.ctx.fillStyle = `rgba(255,120,120,${this.flash})`;
       this.stage.ctx.fillRect(v.x, v.y, v.w, v.h);
@@ -541,6 +622,7 @@ export class Bridge {
     const r = LAYOUT.message;
     this.panelBox(r, "BRIDGE COMMS");
     const { ctx } = this.stage;
+    this.stage.text(r.x + 150, r.y + 21, "// MISSION BRIEFING LOG", "#6f80a6", "10px ui-monospace, monospace", "left");
     const speakerColor = (name: string): string => {
       const n = name.toUpperCase();
       if (n.startsWith("DATA")) return "#8ad28a";
@@ -555,34 +637,57 @@ export class Bridge {
       if (n.startsWith("COMPUTER")) return "#8fd0ff";
       return "#9fb3d9";
     };
+    const t = performance.now() / 1000;
     const x = r.x + 16;
     const w = r.w - 32;
-    let y = r.y + 44;
-    for (const l of this.log.slice(-5)) {
+    let y = r.y + 40;
+    const entries = this.log.slice(-5);
+    entries.forEach((l, ei) => {
       const idx = l.text.indexOf(": ");
-      const speaker = idx > 0 ? l.text.slice(0, idx) : "";
+      const speaker = idx > 0 ? l.text.slice(0, idx) : "COMPUTER";
       const msg = idx > 0 ? l.text.slice(idx + 2) : l.text;
       const col = speaker ? speakerColor(speaker) : l.color;
-      const wrapped = wrap(msg, 86);
-      const ch = (speaker ? 22 : 4) + wrapped.length * 20 + 14;
-      if (y + ch > r.y + r.h - 10) break;
-      ctx.fillStyle = "#0c1526";
+      const wrapped = wrap(msg, 80);
+      const ch = 26 + wrapped.length * 20 + 12;
+      if (y + ch > r.y + r.h - 8) return;
+      // card
+      ctx.fillStyle = "#0b1626";
       roundRect(ctx, x, y, w, ch, 8);
       ctx.fill();
+      ctx.strokeStyle = "rgba(90,160,255,0.12)";
+      ctx.lineWidth = 1;
+      roundRect(ctx, x, y, w, ch, 8);
+      ctx.stroke();
+      // colored left accent bar
       ctx.fillStyle = col;
       roundRect(ctx, x, y, 5, ch, 3);
       ctx.fill();
-      let ty = y + 20;
-      if (speaker) {
-        this.stage.text(x + 16, ty, `${speaker.toUpperCase()}:`, col, "700 12px ui-monospace, monospace", "left");
-        ty += 22;
+      // speaker pill
+      const label = `${speaker.toUpperCase()}`;
+      const pw = 20 + label.length * 7.6;
+      ctx.fillStyle = col;
+      roundRect(ctx, x + 14, y + 8, pw, 18, 9);
+      ctx.fill();
+      this.stage.text(x + 24, y + 21, label, "#0b1420", "700 11px ui-monospace, monospace", "left");
+      // right-side waveform + timestamp (comms telemetry feel)
+      const wfX = x + w - 150;
+      const bars = 18;
+      for (let i = 0; i < bars; i++) {
+        const h = 3 + (Math.sin(t * 3 + ei + i * 0.6) * 0.5 + 0.5) * 12;
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.5;
+        ctx.fillRect(wfX + i * 5, y + 17 - h / 2, 2.5, h);
       }
+      ctx.globalAlpha = 1;
+      this.stage.text(x + w - 14, y + 21, `SD ${(this.s.stardate - (entries.length - 1 - ei) * 0.1).toFixed(1)}`, "#55617d", "9px ui-monospace, monospace", "right");
+      // message text
+      let ty = y + 44;
       for (const line of wrapped) {
         this.stage.text(x + 16, ty, line, "#dbe6ff", "14px ui-monospace, monospace", "left");
         ty += 20;
       }
       y += ch + 8;
-    }
+    });
   }
 
   /** Navigation / weapons course: a compass rosette with the eight course directions. */
@@ -618,19 +723,46 @@ export class Bridge {
     }
     // readouts (compact, no overlap)
     const rx = r.x + 300;
-    let ry = r.y + 54;
+    let ry = r.y + 48;
     const line = (label: string, val: string, color = WHITE): void => {
       this.stage.text(rx, ry, label, MUTED, "12px ui-monospace, monospace");
       this.stage.text(rx + 190, ry, val, color, "700 14px ui-monospace, monospace");
-      ry += 27;
+      ry += 24;
     };
     line(p.mode === "torpedo" ? "TORPEDO COURSE" : "HEADING VECTOR", p.course ? String(p.course) : "— —", p.course ? GOLD : MUTED);
     if (p.mode !== "torpedo") line("RANGE / SCALE", p.unit, CYAN);
     line("STARDATE", s.stardate.toFixed(1));
     line("MISSION DEADLINE", s.deadline.toFixed(1), "#ffcc66");
     line("CURRENT POSITION", `Q ${s.quadrant.col},${s.quadrant.row} · S ${s.sector.col},${s.sector.row}`, CYAN);
-    this.stage.text(rx, r.y + r.h - 16, p.prompt, GOLD, "600 13px ui-monospace, monospace");
-    this.stage.text(cx, r.y + r.h - 14, "1–8 CHOOSE  ·  10 CANCEL", MUTED, "11px ui-monospace, monospace", "center");
+
+    // Active control: a heading hint during course pick, or a distance chip strip.
+    this.stage.text(rx, r.y + r.h - 70, p.prompt, GOLD, "600 13px ui-monospace, monospace");
+    if (p.course !== null && p.mode !== "torpedo") {
+      const chips = this.distanceHotspots();
+      chips.forEach((c, i) => {
+        ctx.fillStyle = "#16233f";
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#2f4a70";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.stroke();
+        this.stage.text(c.x, c.y + 5, String(i + 1), CYAN, "700 14px ui-monospace, monospace", "center");
+      });
+    }
+    this.stage.text(cx, r.y + r.h - 12, p.course === null ? "TAP A HEADING  ·  OR PRESS 1-8" : "TAP A DISTANCE  ·  OR PRESS 1-8", MUTED, "11px ui-monospace, monospace", "center");
+  }
+
+  /** Fixed positions of the two shield control knobs (shared by input + draw). */
+  private shieldKnobs(): { lower: { x: number; y: number; r: number }; raise: { x: number; y: number; r: number } } {
+    const r = LAYOUT.message;
+    const y = r.y + r.h - 54;
+    return {
+      lower: { x: r.x + r.w - 228, y, r: 28 },
+      raise: { x: r.x + r.w - 120, y, r: 28 },
+    };
   }
 
   private drawShields(s: GameState): void {
@@ -656,23 +788,80 @@ export class Bridge {
       this.stage.text(cx, cy + 26, label, MUTED, "10px ui-monospace, monospace", "center");
     };
 
-    gauge(r.x + 150, 66, s.shields / MAX_ENERGY, "SHIELD MATRIX", String(Math.round(s.shields)), "#6fa8ff");
-    gauge(r.x + 362, 66, s.energy / MAX_ENERGY, "RESERVE ENERGY", String(Math.round(s.energy)), "#ffcc66");
+    gauge(r.x + 140, 64, s.shields / MAX_ENERGY, "SHIELD MATRIX", String(Math.round(s.shields)), "#6fa8ff");
+    gauge(r.x + 320, 64, s.energy / MAX_ENERGY, "RESERVE ENERGY", String(Math.round(s.energy)), "#ffcc66");
 
-    const consumed = Math.max(0, MAX_ENERGY - s.energy - s.shields);
-    const mx = r.x + 504;
-    const mw = r.w - 504 - 24;
-    this.stage.text(mx, cy - 44, "ENERGY CONSUMED", "#8291b4", "10px ui-monospace, monospace", "left");
-    this.stage.text(mx, cy - 16, String(Math.round(consumed)), "#ff7b7b", "700 24px ui-monospace, monospace", "left");
-    const segs = 20;
-    const filled = Math.round((Math.min(consumed, MAX_ENERGY) / MAX_ENERGY) * segs);
-    for (let k = 0; k < segs; k++) {
-      ctx.fillStyle = k < filled ? "#ff7b7b" : "#1b2740";
-      ctx.fillRect(mx + k * (mw / segs), cy, mw / segs - 2, 18);
+    // ---- manual control cluster: shield-level bar + two adjust knobs ----
+    const total = s.shields + s.energy;
+    const pct = total > 0 ? s.shields / total : 0;
+    const barX = r.x + r.w - 252;
+    const barW = r.w - (barX - r.x) - 24;
+    const barY = r.y + 52;
+    this.stage.text(barX, barY - 8, "SHIELD LEVEL", "#8291b4", "10px ui-monospace, monospace", "left");
+    this.stage.text(barX + barW, barY - 8, `${Math.round(pct * 100)}%`, "#6fa8ff", "700 12px ui-monospace, monospace", "right");
+    ctx.fillStyle = "#07101f";
+    roundRect(ctx, barX, barY, barW, 16, 5);
+    ctx.fill();
+    const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    grad.addColorStop(0, "#2f6fb0");
+    grad.addColorStop(1, "#6fd0ff");
+    ctx.fillStyle = grad;
+    roundRect(ctx, barX, barY, Math.max(4, barW * pct), 16, 5);
+    ctx.fill();
+
+    const k = this.shieldKnobs();
+    const knob = (c: { x: number; y: number; r: number }, glyph: string, col: string, caption: string): void => {
+      const kg = ctx.createRadialGradient(c.x - 6, c.y - 8, 3, c.x, c.y, c.r);
+      kg.addColorStop(0, "#1a2c48");
+      kg.addColorStop(1, "#0c1626");
+      ctx.fillStyle = kg;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+      ctx.stroke();
+      this.stage.text(c.x, c.y + 9, glyph, col, "800 26px ui-monospace, monospace", "center");
+      this.stage.text(c.x, c.y + c.r + 16, caption, MUTED, "9px ui-monospace, monospace", "center");
+    };
+    knob(k.lower, "–", "#ff9a7b", "LOWER  [1]");
+    knob(k.raise, "+", "#6fd38a", "RAISE  [2]");
+    this.stage.text((k.lower.x + k.raise.x) / 2, barY + 44, "TAP A KNOB OR PRESS 1 / 2", "#55617d", "9px ui-monospace, monospace", "center");
+  }
+
+  /** A healthy, non-essential system whose power can be diverted to the reserve. */
+  private divertableSystem(): SystemId | null {
+    const d = this.s.damage;
+    if (d[System.DamageControl - 1]! < 0) return null;
+    const order: SystemId[] = [System.LongRangeSensors, System.LibraryComputer, System.ShortRangeSensors, System.WarpEngines, System.PhaserControl];
+    for (const sys of order) if (d[sys - 1]! >= 0) return sys;
+    return null;
+  }
+
+  /** The most-damaged system (most negative repair state), or null if all nominal. */
+  private mostDamagedSystem(): SystemId | null {
+    let worst: SystemId | null = null;
+    let min = 0;
+    for (let i = 0; i < 8; i++) {
+      const v = this.s.damage[i] ?? 0;
+      if (v < min) {
+        min = v;
+        worst = (i + 1) as SystemId;
+      }
     }
-    this.stage.text(mx, cy + 44, `TOTAL CAPACITY ${MAX_ENERGY}`, "#55617d", "9px ui-monospace, monospace", "left");
+    return worst;
+  }
 
-    this.stage.text(r.x + r.w - 18, r.y + r.h - 12, "SET SHIELD LEVEL BELOW", GOLD, "600 12px ui-monospace, monospace", "right");
+  /** Fixed positions of the DIVERT / BOOST action buttons (shared by input + draw). */
+  private damageButtons(): { divert: { x: number; y: number; r: number }; boost: { x: number; y: number; r: number } } {
+    const r = LAYOUT.message;
+    const y = r.y + 94;
+    return {
+      divert: { x: r.x + 76, y, r: 28 },
+      boost: { x: r.x + 258, y, r: 28 },
+    };
   }
 
   private drawDamage(s: GameState): void {
@@ -686,34 +875,33 @@ export class Bridge {
     const rightX = r.x + 496;
     const rightW = r.x + r.w - 16 - rightX;
 
-    // POWER ROUTING CONTROL
+    // POWER ROUTING CONTROL — two live action buttons (clickable + keys 1/2)
     this.stage.text(leftX, r.y + 44, "POWER ROUTING CONTROL", "#ff9f43", "700 10px ui-monospace, monospace", "left");
-    const routeRow = (y: number, label: string, chip: string, col: string, dir: number): void => {
-      ctx.fillStyle = "#0e1b30";
-      roundRect(ctx, leftX, y, 150, 24, 6);
-      ctx.fill();
-      ctx.strokeStyle = "#2a3c5e";
-      ctx.lineWidth = 1;
-      roundRect(ctx, leftX, y, 150, 24, 6);
-      ctx.stroke();
-      this.stage.text(leftX + 12, y + 16, label, "#8fd0ff", "700 12px ui-monospace, monospace", "left");
-      this.stage.text(leftX + 168, y + 17, dir > 0 ? "→" : "←", col, "700 18px ui-monospace, monospace", "center");
-      ctx.fillStyle = "#0e1b30";
-      roundRect(ctx, leftX + 188, y, 150, 24, 6);
+    const btns = this.damageButtons();
+    const actionBtn = (c: { x: number; y: number; r: number }, glyph: string, title: string, sub: string, col: string): void => {
+      const kg = ctx.createRadialGradient(c.x - 6, c.y - 8, 3, c.x, c.y, c.r);
+      kg.addColorStop(0, "#1a2c48");
+      kg.addColorStop(1, "#0c1626");
+      ctx.fillStyle = kg;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = col;
-      ctx.lineWidth = 1.3;
-      roundRect(ctx, leftX + 188, y, 150, 24, 6);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
       ctx.stroke();
-      this.stage.text(leftX + 263, y + 16, chip, col, "700 12px ui-monospace, monospace", "center");
+      this.stage.text(c.x, c.y + 8, glyph, col, "800 22px ui-monospace, monospace", "center");
+      this.stage.text(c.x + c.r + 12, c.y - 2, title, col, "700 12px ui-monospace, monospace", "left");
+      this.stage.text(c.x + c.r + 12, c.y + 14, sub, MUTED, "9px ui-monospace, monospace", "left");
     };
-    routeRow(r.y + 52, "_DIVERT_", "+0250 UNITS", "#6fd38a", 1);
-    routeRow(r.y + 82, "_BOOST_", "-500 UNITS", "#ff7b7b", -1);
+    actionBtn(btns.divert, "→", "DIVERT [1]", "+250 NRG", "#6fd38a");
+    actionBtn(btns.boost, "←", "BOOST [2]", "repair −500", "#ffb07b");
 
     // SUBSYSTEM ALLOCATION
-    this.stage.text(leftX, r.y + 120, "SUBSYSTEM ALLOCATION", "#ff9f43", "700 10px ui-monospace, monospace", "left");
+    this.stage.text(leftX, r.y + 134, "SUBSYSTEM ALLOCATION", "#ff9f43", "700 10px ui-monospace, monospace", "left");
     const names = ["SHIELDS", "L.R. SENSORS", "DAMAGE CONTROL", "PHOTON TORPEDO", "WARP DRIVE", "S.R. SENSORS", "COMPUTER CORE", "PHASERS"];
-    const top = r.y + 134;
+    const top = r.y + 146;
     const rowH = (r.y + r.h - 14 - top) / 4;
     const colW = (leftW - 20) / 2;
     for (let i = 0; i < 8; i++) {
@@ -1020,7 +1208,7 @@ export class Bridge {
     ctx.stroke();
     this.stage.text(gx, gy + 92, targets > 0 ? "TARGETS LOCKED" : "NO TARGETS", targets > 0 ? "#ff7b7b" : "#6fd38a", "700 12px ui-monospace, monospace", "center");
 
-    this.stage.text(x, r.y + r.h - 16, "WEAPONS: open WEAPONS [3] to fire phasers or torpedoes.", GOLD, "600 12px ui-monospace, monospace");
+    this.stage.text(x, r.y + r.h - 16, "// TARGETING COMPUTER ONLINE  ·  SELECT A WEAPON BELOW", GOLD, "600 12px ui-monospace, monospace");
   }
 }
 
