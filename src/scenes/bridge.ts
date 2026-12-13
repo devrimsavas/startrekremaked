@@ -242,10 +242,9 @@ export class Bridge {
   }
 
   private drawStatus(s: GameState): void {
-    const parts = [`SD ${s.stardate.toFixed(1)}`, `COND ${s.condition.toUpperCase()}`, `NRG ${Math.round(s.energy)}`, `SHL ${Math.round(s.shields)}`, `TRP ${s.torpedoes}`, `HOSTILES ${s.enemiesLeft}`];
     const destroyed = s.enemiesTotal - s.enemiesLeft;
+    const parts = [`SD ${s.stardate.toFixed(1)}`, `COND ${s.condition.toUpperCase()}`, `NRG ${Math.round(s.energy)}`, `SHL ${Math.round(s.shields)}`, `TRP ${s.torpedoes}`, `HOSTILES ${s.enemiesLeft}`, `GOAL ${destroyed}/${s.enemiesTotal} BY SD ${s.deadline.toFixed(0)}`];
     this.stage.text(24, 46, parts.join("    "), "#9fb3d9", "13px ui-monospace, monospace");
-    this.stage.text(LAYOUT.header.w - 16, 46, `OBJECTIVE  Destroy ${s.enemiesTotal} warbirds by SD ${s.deadline.toFixed(0)}  ·  ${destroyed}/${s.enemiesTotal}`, GOLD, "600 13px ui-monospace, monospace", "right");
   }
 
   // ---- short range sensors with coordinates
@@ -435,130 +434,199 @@ export class Bridge {
     const r = LAYOUT.message;
     this.panelBox(r, "LONG-RANGE SENSORS");
     const { ctx } = this.stage;
+    const t = performance.now() / 1000;
+    const TAU = Math.PI * 2;
 
-    // ---- layout: LCARS readout rail on the left, scope grid on the right
-    const top = r.y + 40;
-    const bottom = r.y + r.h - 20;
-    const railX = r.x + 16;
-    const railW = 148;
-    const scopeX = railX + railW + 16;
-    const scopeY = top;
-    const scopeW = r.x + r.w - 18 - scopeX;
-    const scopeH = bottom - top;
-    const cellW = scopeW / 3;
-    const cellH = scopeH / 3;
+    this.stage.text(r.x + 172, r.y + 21, `STARFLEET SENSOR ARRAY // ${quadrantName(s.quadrant.row, s.quadrant.col).trim().toUpperCase()}`, "#6f80a6", "10px ui-monospace, monospace", "left");
 
-    // stable pseudo-random scatter so contacts sit still between frames
+    // geometry: left analysis rail | centre scope | right contacts rail
+    const railL = { x: r.x + 14, w: 146 };
+    const railR = { x: r.x + r.w - 170, w: 156 };
+    const scopeCx = (railL.x + railL.w + railR.x) / 2;
+    const scopeCy = r.y + 46 + (r.h - 66) / 2;
+    const maxR = Math.min((railR.x - (railL.x + railL.w)) / 2 - 10, (r.h - 70) / 2 - 2);
+
+    // scope disc
+    const disc = ctx.createRadialGradient(scopeCx, scopeCy, 4, scopeCx, scopeCy, maxR);
+    disc.addColorStop(0, "#0a1a2c");
+    disc.addColorStop(1, "#050b14");
+    ctx.fillStyle = disc;
+    ctx.beginPath();
+    ctx.arc(scopeCx, scopeCy, maxR, 0, TAU);
+    ctx.fill();
+
+    // range rings + spokes
+    for (const f of [0.4, 0.7, 1]) {
+      ctx.strokeStyle = "rgba(120,180,255,0.18)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(scopeCx, scopeCy, maxR * f, 0, TAU);
+      ctx.stroke();
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU;
+      ctx.strokeStyle = "rgba(120,180,255,0.09)";
+      ctx.beginPath();
+      ctx.moveTo(scopeCx, scopeCy);
+      ctx.lineTo(scopeCx + Math.cos(a) * maxR, scopeCy + Math.sin(a) * maxR);
+      ctx.stroke();
+    }
+
+    // rotating sweep wedge + leading line
+    const sweep = (t * 0.7) % TAU;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(scopeCx, scopeCy);
+    ctx.arc(scopeCx, scopeCy, maxR, sweep - 0.5, sweep);
+    ctx.closePath();
+    const wedge = ctx.createRadialGradient(scopeCx, scopeCy, 0, scopeCx, scopeCy, maxR);
+    wedge.addColorStop(0, "rgba(130,225,255,0.16)");
+    wedge.addColorStop(1, "rgba(130,225,255,0)");
+    ctx.fillStyle = wedge;
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "rgba(150,235,255,0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(scopeCx, scopeCy);
+    ctx.lineTo(scopeCx + Math.cos(sweep) * maxR, scopeCy + Math.sin(sweep) * maxR);
+    ctx.stroke();
+
+    const bearingName = (dx: number, dy: number): string => {
+      if (dx === 0 && dy === 0) return "LOCAL";
+      const names: Record<string, string> = { "0,-1": "N", "1,-1": "NE", "1,0": "E", "1,1": "SE", "0,1": "S", "-1,1": "SW", "-1,0": "W", "-1,-1": "NW" };
+      return names[`${dx},${dy}`] ?? "";
+    };
     const rand = (seed: number): number => {
       const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
       return x - Math.floor(x);
     };
 
-    // scope field
+    const contacts: { label: string; sub: string; tab: string }[] = [];
+
+    // plot contacts (clipped to the disc)
     ctx.save();
-    ctx.fillStyle = "#060b16";
-    roundRect(ctx, scopeX, scopeY, scopeW, scopeH, 6);
-    ctx.fill();
-    roundRect(ctx, scopeX, scopeY, scopeW, scopeH, 6);
+    ctx.beginPath();
+    ctx.arc(scopeCx, scopeCy, maxR, 0, TAU);
     ctx.clip();
-
-    const glyph = 11;
-    let totE = 0;
-    let totB = 0;
-    let totS = 0;
-
     for (let rr = 0; rr < 3; rr++) {
       for (let cc = 0; cc < 3; cc++) {
-        const x = scopeX + cc * cellW;
-        const y = scopeY + rr * cellH;
-        const center = rr === 1 && cc === 1;
-        const absRow = s.quadrant.row - 1 + rr;
-        const absCol = s.quadrant.col - 1 + cc;
         const v = scan[rr]?.[cc];
-
-        ctx.fillStyle = v == null ? "#070c17" : center ? "#0e1a30" : "#0a1526";
-        ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
-        ctx.strokeStyle = center ? GOLD : "#1d2d49";
-        ctx.lineWidth = center ? 2 : 1;
-        ctx.strokeRect(x + 1.5, y + 1.5, cellW - 3, cellH - 3);
-
-        if (v == null) {
-          this.stage.text(x + cellW / 2, y + cellH / 2 + 4, "·  ·  ·", "#33415e", "15px ui-monospace, monospace", "center");
-          continue;
-        }
-
+        if (v == null) continue;
         const e = Math.floor(v / 100) % 10;
         const b = Math.floor(v / 10) % 10;
         const st = v % 10;
-        totE += e;
-        totB += b;
-        totS += st;
+        const dx = cc - 1;
+        const dy = rr - 1;
+        const ring = dx === 0 && dy === 0 ? 0 : maxR * 0.68;
+        const len = Math.hypot(dx, dy) || 1;
+        const px = scopeCx + (dx / len) * ring;
+        const py = scopeCy + (dy / len) * ring;
+        const absRow = s.quadrant.row + dy;
+        const absCol = s.quadrant.col + dx;
 
-        // sector code (top-left) and region name (bottom)
-        this.stage.text(x + 8, y + 15, String(v).padStart(3, "0"), center ? GOLD : "#4a5f86", "10px ui-monospace, monospace", "left");
-        const name = quadrantName(absRow, absCol).trim();
-        this.stage.text(x + cellW / 2, y + cellH - 7, name, center ? WHITE : "#6f80a6", "9px ui-monospace, monospace", "center");
-
-        // scatter contacts as recognisable glyphs — identity reads from shape, not colour
-        const place = (idx: number, kind: ObjectKind): void => {
+        const place = (idx: number, kind: ObjectKind, big: boolean): void => {
           const seed = absRow * 97 + absCol * 31 + idx * 13 + (kind === "enemy" ? 5 : kind === "starbase" ? 2 : 0);
-          const px = x + 16 + rand(seed) * (cellW - 32);
-          const py = y + 24 + rand(seed + 0.5) * (cellH - 44);
-          drawObject(ctx, px, py, glyph, kind);
+          const gx = px + (rand(seed) - 0.5) * 34;
+          const gy = py + (rand(seed + 0.5) - 0.5) * 30;
+          if (kind === "enemy") {
+            ctx.strokeStyle = "#ff7b7b";
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(gx - 8, gy - 8, 16, 16);
+          }
+          drawObject(ctx, gx, gy, big ? 11 : 8, kind);
         };
         let idx = 0;
-        for (let i = 0; i < st; i++) place(idx++, "star");
-        for (let i = 0; i < b; i++) place(idx++, "starbase");
-        for (let i = 0; i < e; i++) place(idx++, "enemy");
+        for (let i = 0; i < st; i++) place(idx++, "star", false);
+        for (let i = 0; i < b; i++) place(idx++, "starbase", true);
+        for (let i = 0; i < e; i++) place(idx++, "enemy", true);
 
-        if (center) {
-          drawObject(ctx, x + cellW / 2, y + cellH / 2, glyph * 1.3, "enterprise");
-          this.stage.text(x + cellW / 2, y + 30, "YOU ARE HERE", GOLD, "700 9px ui-monospace, monospace", "center");
+        if ((e > 0 || b > 0) && !(dx === 0 && dy === 0)) {
+          this.stage.text(px, py + 26, quadrantName(absRow, absCol).trim(), "#aebbd6", "9px ui-monospace, monospace", "center");
         }
+        const bn = bearingName(dx, dy);
+        if (e > 0) contacts.push({ label: `ROMULAN WARBIRD x${e}`, sub: `BEARING ${bn} - ${quadrantName(absRow, absCol).trim()}`, tab: "#ff7b7b" });
+        if (b > 0) contacts.push({ label: `STARBASE x${b}`, sub: `BEARING ${bn} - SAFE HARBOUR`, tab: "#ffcc66" });
+      }
+    }
+    ctx.restore();
+
+    // centre ship marker
+    ctx.save();
+    ctx.shadowColor = "rgba(143,208,255,0.8)";
+    ctx.shadowBlur = 8;
+    drawObject(ctx, scopeCx, scopeCy, 13, "enterprise");
+    ctx.restore();
+    this.stage.text(scopeCx, scopeCy - maxR - 5, "DEEP SPACE LONG SCAN", "#5f78a0", "9px ui-monospace, monospace", "center");
+
+    // left analysis rail (animated flavour)
+    const mini = (y: number, h: number, label: string, kind: "bars" | "wave"): void => {
+      ctx.fillStyle = "#0c1526";
+      roundRect(ctx, railL.x, y, railL.w, h, 6);
+      ctx.fill();
+      ctx.strokeStyle = "#1d2d49";
+      ctx.lineWidth = 1;
+      roundRect(ctx, railL.x, y, railL.w, h, 6);
+      ctx.stroke();
+      this.stage.text(railL.x + 8, y + 13, label, "#6f80a6", "8px ui-monospace, monospace", "left");
+      const gy0 = y + 18;
+      const gh = h - 26;
+      const gw = railL.w - 16;
+      const gx0 = railL.x + 8;
+      if (kind === "bars") {
+        const n = 14;
+        for (let i = 0; i < n; i++) {
+          const val = (Math.sin(t * 2.2 + i * 0.7) * 0.5 + 0.5) * gh;
+          ctx.fillStyle = i % 3 === 0 ? "#ff9f43" : "#4f9fd6";
+          ctx.fillRect(gx0 + (i / n) * gw, gy0 + gh - val, gw / n - 2, val);
+        }
+      } else {
+        ctx.strokeStyle = "#5fd0ff";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+          const xx = gx0 + (i / 40) * gw;
+          const yy = gy0 + gh / 2 + Math.sin(t * 3 + i * 0.5) * (gh / 2.6) * Math.sin(i * 0.3);
+          if (i === 0) ctx.moveTo(xx, yy);
+          else ctx.lineTo(xx, yy);
+        }
+        ctx.stroke();
+      }
+    };
+    let ly = r.y + 44;
+    mini(ly, 52, "TACTICAL RESOLUTION", "bars");
+    ly += 58;
+    mini(ly, 52, "ENERGY SPECTRUM", "bars");
+    ly += 58;
+    mini(ly, 52, "RESONANCE CASCADE", "wave");
+
+    // right contacts rail
+    ctx.fillStyle = "#0c1526";
+    roundRect(ctx, railR.x, r.y + 44, railR.w, r.h - 58, 6);
+    ctx.fill();
+    ctx.strokeStyle = "#1d2d49";
+    ctx.lineWidth = 1;
+    roundRect(ctx, railR.x, r.y + 44, railR.w, r.h - 58, 6);
+    ctx.stroke();
+    this.stage.text(railR.x + 10, r.y + 60, "TARGETING / CONTACTS", "#ff9f43", "700 10px ui-monospace, monospace", "left");
+    let cyl = r.y + 80;
+    if (contacts.length === 0) {
+      this.stage.text(railR.x + 10, cyl, "NO HOSTILE CONTACTS", "#6f80a6", "10px ui-monospace, monospace", "left");
+    } else {
+      for (const c of contacts.slice(0, 6)) {
+        ctx.fillStyle = c.tab;
+        ctx.fillRect(railR.x + 8, cyl - 9, 4, 24);
+        this.stage.text(railR.x + 18, cyl, c.label, WHITE, "700 10px ui-monospace, monospace", "left");
+        this.stage.text(railR.x + 18, cyl + 13, c.sub, "#8291b4", "9px ui-monospace, monospace", "left");
+        cyl += 34;
       }
     }
 
-    // crosshair axes across the whole scope (scanner feel)
-    ctx.strokeStyle = "rgba(143,208,255,0.10)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(scopeX, scopeY + cellH);
-    ctx.lineTo(scopeX + scopeW, scopeY + cellH);
-    ctx.moveTo(scopeX, scopeY + cellH * 2);
-    ctx.lineTo(scopeX + scopeW, scopeY + cellH * 2);
-    ctx.moveTo(scopeX + cellW, scopeY);
-    ctx.lineTo(scopeX + cellW, scopeY + scopeH);
-    ctx.moveTo(scopeX + cellW * 2, scopeY);
-    ctx.lineTo(scopeX + cellW * 2, scopeY + scopeH);
-    ctx.stroke();
-    ctx.restore();
-
-    // ---- left LCARS rail: amber scan header + readout blocks
-    ctx.fillStyle = GOLD;
-    roundRect(ctx, railX, top, railW, 22, 6);
+    const alertCol = s.condition === "red" ? "#ff5a5a" : s.condition === "yellow" ? "#ffcc66" : "#6fd38a";
+    ctx.fillStyle = alertCol;
+    roundRect(ctx, railR.x + 8, r.y + r.h - 40, railR.w - 16, 20, 5);
     ctx.fill();
-    this.stage.text(railX + 10, top + 15, `SCAN ${String(Math.floor(s.stardate) % 1000).padStart(3, "0")}`, "#180f22", "700 11px ui-monospace, monospace", "left");
-
-    const blocks: { label: string; value: string; tab: string }[] = [
-      { label: quadrantName(s.quadrant.row, s.quadrant.col).trim().toUpperCase(), value: `QUAD ${s.quadrant.col},${s.quadrant.row}`, tab: "#b07bd0" },
-      { label: "HOSTILES", value: String(totE), tab: totE > 0 ? "#ff7b7b" : "#3b4d72" },
-      { label: "STARBASES", value: String(totB), tab: "#ffcc66" },
-      { label: "STARS", value: String(totS), tab: "#ffe08a" },
-    ];
-    let by = top + 32;
-    for (const blk of blocks) {
-      ctx.fillStyle = "#13203a";
-      roundRect(ctx, railX, by, railW, 40, 6);
-      ctx.fill();
-      ctx.fillStyle = blk.tab;
-      roundRect(ctx, railX, by, 7, 40, 3);
-      ctx.fill();
-      this.stage.text(railX + 16, by + 16, blk.label, MUTED, "9px ui-monospace, monospace", "left");
-      this.stage.text(railX + 16, by + 32, blk.value, WHITE, "700 14px ui-monospace, monospace", "left");
-      by += 46;
-    }
-
-    this.stage.text(r.x + r.w - 18, r.y + r.h - 8, "DOPPLER ENHANCEMENT 1.362", "#55618a", "9px ui-monospace, monospace", "right");
+    this.stage.text(railR.x + railR.w / 2, r.y + r.h - 26, `ALERT: ${s.condition.toUpperCase()}`, "#14202c", "700 10px ui-monospace, monospace", "center");
   }
 
   private drawWeapons(targets: number): void {
