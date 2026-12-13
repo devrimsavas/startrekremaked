@@ -157,32 +157,90 @@ export class Stage {
 
   private drawAbout(): void {
     const { ctx } = this;
-    ctx.fillStyle = "rgba(2,4,12,0.9)";
+    ctx.fillStyle = "rgba(2,4,12,0.95)";
     ctx.fillRect(0, 0, DESIGN.w, DESIGN.h);
-    const lines = [
-      "STAR TREK — THE ROMULAN ENCROACHMENT",
-      "",
-      "A modern remake of the classic Super Star Trek.",
-      "Command the Enterprise, hunt the Romulan fleet quadrant",
-      "by quadrant, and clear your sector before the deadline.",
-      "",
-      "Every control works with the keys (1-0 / F1-F10) and the mouse.",
-      "WARP / IMPULSE move  ·  PHASERS / TORPEDO fight",
-      "SHIELDS raise defences  ·  SCAN charts nearby space  ·  DOCK to resupply",
-      "",
-      "Respect to the masters — David H. Ahl, BASIC Computer Games.",
-      "",
-      "Click or press any key to return.",
-    ];
-    ctx.textAlign = "center";
+    // frame
+    const bx = 96;
+    const bw = DESIGN.w - 192;
+    ctx.fillStyle = "rgba(6,13,24,0.9)";
+    roundRect(ctx, bx, 30, bw, DESIGN.h - 60, 12);
+    ctx.fill();
+    ctx.strokeStyle = "#2f6fb0";
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, bx, 30, bw, DESIGN.h - 60, 12);
+    ctx.stroke();
     ctx.textBaseline = "alphabetic";
-    let y = 220;
-    for (const l of lines) {
-      ctx.fillStyle = l.startsWith("STAR TREK") ? "#ffcc66" : "#cfe0ff";
-      ctx.font = l.startsWith("STAR TREK") ? "800 26px ui-monospace, monospace" : "15px ui-monospace, monospace";
-      ctx.fillText(l, DESIGN.w / 2, y);
-      y += 30;
+
+    const left = bx + 40;
+    const colR = bx + bw / 2 + 24;
+    const txt = (s: string, x: number, y: number, col: string, font: string, align: CanvasTextAlign = "left"): void => {
+      ctx.fillStyle = col;
+      ctx.font = font;
+      ctx.textAlign = align;
+      ctx.fillText(s, x, y);
+    };
+    const GOLD = "#ff9f43";
+    const CYAN = "#8fd0ff";
+    const WHITE = "#d8e4fb";
+    const MUT = "#8495b8";
+
+    txt("STAR TREK — THE ROMULAN ENCROACHMENT", DESIGN.w / 2, 72, GOLD, "800 24px ui-monospace, monospace", "center");
+    txt("A browser port of Jack L. Hamilton's GW-BASIC Next Generation game (1993–95).", DESIGN.w / 2, 98, MUT, "13px ui-monospace, monospace", "center");
+
+    // THE GAME
+    txt("■ THE GAME", left, 140, CYAN, "700 15px ui-monospace, monospace");
+    const game = [
+      "Romulan warbirds have crossed into Federation",
+      "space. As captain of the Enterprise-D, destroy",
+      "every one before the deadline stardate. The galaxy",
+      "is 8×8 quadrants, each an 8×8 grid of sectors.",
+      "Warp, scan, split energy between shields and",
+      "reserve, fight, and dock at a starbase to repair.",
+    ];
+    let y = 166;
+    for (const l of game) {
+      txt(l, left, y, WHITE, "13px ui-monospace, monospace");
+      y += 21;
     }
+
+    // CONTROLS (left column)
+    txt("■ CONTROLS", left, 320, CYAN, "700 15px ui-monospace, monospace");
+    const controls: [string, string][] = [
+      ["MENU", "Keys 1–0 or the bottom bar. Mouse works too."],
+      ["NAVIGATION", "Tap a heading on the compass, then a distance."],
+      ["WARP / IMPULSE", "Warp moves quadrants, impulse moves sectors."],
+      ["WEAPONS", "Phasers (pick power) or photon torpedoes."],
+      ["SHIELDS", "Raise / lower gradually; stays open until EXIT."],
+      ["ENGINEERING", "DIVERT power to reserve, BOOST to repair."],
+      ["CANCEL", "Key 10 backs out of any menu."],
+    ];
+    y = 348;
+    for (const [k, v] of controls) {
+      txt(k, left, y, GOLD, "700 12px ui-monospace, monospace");
+      txt(v, left + 150, y, WHITE, "12px ui-monospace, monospace");
+      y += 24;
+    }
+
+    // A SHORT HISTORY (right column)
+    txt("■ A SHORT HISTORY", colR, 140, CYAN, "700 15px ui-monospace, monospace");
+    const history: [string, string][] = [
+      ["1971", "Mike Mayfield writes Star Trek in BASIC on a mainframe."],
+      ["1973", "David H. Ahl ports it; it appears in 101 BASIC Computer Games."],
+      ["1974", "Bob Leedom expands it into Super Star Trek."],
+      ["1978", "Ahl publishes Super Star Trek (Creative Computing)."],
+      ["1993–95", "Jack L. Hamilton, aged 15, turns it into a Next Generation"],
+      ["", "game in GW-BASIC with hand-drawn CGA graphics."],
+      ["2026", "This browser port in TypeScript, keeping Jack's design."],
+    ];
+    y = 170;
+    for (const [yr, ev] of history) {
+      if (yr) txt(yr, colR, y, GOLD, "700 12px ui-monospace, monospace");
+      txt(ev, colR + 76, y, WHITE, "12px ui-monospace, monospace");
+      y += 24;
+    }
+
+    txt("Respect to the masters — Mike Mayfield · David H. Ahl · Jack L. Hamilton", DESIGN.w / 2, DESIGN.h - 74, CYAN, "600 13px ui-monospace, monospace", "center");
+    txt("Click or press any key to return.", DESIGN.w / 2, DESIGN.h - 48, MUT, "12px ui-monospace, monospace", "center");
   }
 
   private drawCrt(): void {
