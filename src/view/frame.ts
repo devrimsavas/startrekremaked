@@ -1,7 +1,6 @@
 import { LAYOUT, roundRect, type Stage } from "./stage";
 
 const GOLD = "#ff9f43";
-const STEEL = "#8aa0c8";
 const PANEL = "#0b1322";
 const PANEL_EDGE = "#1f2c46";
 
@@ -9,10 +8,10 @@ const PANEL_EDGE = "#1f2c46";
 export function drawChrome(stage: Stage, title: string): void {
   const { ctx } = stage;
 
-  // header
+  // header (translucent so the cockpit ceiling shows through)
   const hg = ctx.createLinearGradient(0, 0, 0, LAYOUT.header.h);
-  hg.addColorStop(0, "#0e1728");
-  hg.addColorStop(1, "#070d18");
+  hg.addColorStop(0, "rgba(10,17,30,0.82)");
+  hg.addColorStop(1, "rgba(7,13,24,0.62)");
   ctx.fillStyle = hg;
   ctx.fillRect(LAYOUT.header.x, LAYOUT.header.y, LAYOUT.header.w, LAYOUT.header.h);
   ctx.fillStyle = GOLD;
@@ -29,30 +28,7 @@ export function drawChrome(stage: Stage, title: string): void {
   ctx.stroke();
   ctx.restore();
 
-  // viewscreen bezel (metallic, with glow)
-  const v = LAYOUT.viewscreen;
-  ctx.save();
-  ctx.shadowColor = "rgba(80,140,230,0.3)";
-  ctx.shadowBlur = 14;
-  ctx.strokeStyle = STEEL;
-  ctx.lineWidth = 8;
-  roundRect(ctx, v.x - 6, v.y - 6, v.w + 12, v.h + 12, 16);
-  ctx.stroke();
-  ctx.restore();
-  ctx.strokeStyle = "rgba(192,212,246,0.5)";
-  ctx.lineWidth = 2;
-  roundRect(ctx, v.x - 6, v.y - 6, v.w + 12, v.h + 12, 16);
-  ctx.stroke();
-  ctx.strokeStyle = "#223650";
-  ctx.lineWidth = 2;
-  roundRect(ctx, v.x, v.y, v.w, v.h, 10);
-  ctx.stroke();
-  // bezel side lights
-  ctx.fillStyle = GOLD;
-  roundRect(ctx, v.x - 26, v.y + 20, 14, 70, 6);
-  ctx.fill();
-  roundRect(ctx, v.x + v.w + 12, v.y + 20, 14, 70, 6);
-  ctx.fill();
+  // (viewscreen bezel is supplied by the photoreal cockpit image)
 
   // panels
   panel(stage, LAYOUT.srs, "SHORT-RANGE SENSORS");

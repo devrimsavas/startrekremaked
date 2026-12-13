@@ -1,7 +1,7 @@
 import { Game, SYSTEMS, quadrantName, COURSE_VECTORS, MAX_ENERGY } from "../game";
 import type { GameEvent, GameState } from "../game";
 import { drawChrome } from "../view/frame";
-import { LAYOUT, roundRect, type Stage } from "../view/stage";
+import { DESIGN, LAYOUT, roundRect, type Stage } from "../view/stage";
 import { Starfield } from "../view/starfield";
 import { drawObject, type ObjectKind } from "../render/tactical";
 import { drawContain, type GameImages } from "../assets/images";
@@ -247,6 +247,8 @@ export class Bridge {
 
     const speed = this.warpFx > 0 ? 1.3 : 0.05;
     const v = LAYOUT.viewscreen;
+    // photoreal cockpit frame fills the canvas; the viewscreen content is drawn into its window
+    this.stage.ctx.drawImage(this.images.bridge, 0, 0, DESIGN.w, DESIGN.h);
     this.star.update(dt, speed);
     this.star.draw(this.stage.ctx, v, speed);
     if (this.warpFx <= 0) this.drawViewscreenSubject(s, v);
