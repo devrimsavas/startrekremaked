@@ -283,8 +283,10 @@ export class Bridge {
   private async pickLabels(labels: string[]): Promise<number> {
     const slots: Record<number, string> = {};
     labels.forEach((l, i) => (slots[i + 1] = l));
+    slots[10] = "CANCEL"; // every choice menu can be backed out of
     this.stage.setMenu(slots);
-    return this.stage.waitMenu();
+    const sel = await this.stage.waitMenu();
+    return sel === 10 ? 0 : sel;
   }
 
   // ---- engine driving
