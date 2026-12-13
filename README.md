@@ -1,24 +1,28 @@
-# Star Trek — LCARS Tactical
+# Star Trek — The Romulan Encroachment
 
-A modern, LCARS-style remake of the classic **Super Star Trek**. You command the
-Enterprise across an 8×8 galaxy, hunting hostile ships quadrant by quadrant,
-managing energy, shields, phasers and photon torpedoes, and docking at starbases
-to resupply — all before the stardate deadline runs out.
+A modern remake of the classic **Super Star Trek** bridge game. It keeps the
+original's experience — the cinematic opening, the bridge with its main viewer,
+the crew, the mission against the Romulan fleet — and rebuilds the graphics with
+a high-resolution, animated presentation.
 
-It is built on the event-driven game engine from the earlier retro port: the
-engine emits events, and this version renders them on a modern tactical bridge.
+The game opens the way it should: a priority-one message from Starfleet, Admiral
+Hamilton's briefing on the viewscreen, then you take command. From the bridge you
+command the Enterprise across the galaxy, hunting Romulan warbirds quadrant by
+quadrant before the stardate deadline.
+
+Built on the event-driven engine from the earlier retro port — the engine is
+reused unchanged; only the presentation is new.
 
 ## Play
 
-- **Warp / Impulse** — set a course (1–8) and a distance to move.
-- **Phasers** — spend energy units on hostiles in range.
-- **Torpedo** — fire a photon torpedo along a course.
-- **Shields** — divert energy to the shields before a fight.
-- **L-R Scan** — chart the nine quadrants around you.
-- **Dock / Repair** — move next to a starbase to dock, then repair and resupply.
+Every command works with **both the function/number keys and the mouse** — press
+`1`–`0` (or `F1`–`F10`), or click the slot on the bottom bar.
 
-The tactical display gives every object a distinct shape and letter as well as a
-colour, so it reads the same regardless of colour vision.
+- **Warp / Impulse** — set a course and distance to move.
+- **Phasers / Torpedo** — attack Romulan warbirds in the quadrant.
+- **Shields** — raise them before combat.
+- **Scan** — long-range scan of the surrounding quadrants.
+- **Dock** — beside a starbase, to repair and resupply.
 
 ## Develop
 
@@ -33,9 +37,9 @@ Add `?seed=12345` to the URL to replay a fixed galaxy.
 
 ## Layout
 
-- `src/game/` — the reused, UI-agnostic game engine (galaxy, combat, systems), fully unit-tested.
-- `src/render/` — the tactical short-range-sensor radar.
-- `src/lcars/` — the LCARS bridge: state rendering, commands and bridge-comms log.
+- `src/game/` — the reused, UI-agnostic game engine, fully unit-tested.
+- `src/view/` — the modern presentation hub: canvas stage, bridge chrome, starfield, sprites.
+- `src/scenes/` — the cinematic intro and the bridge command loop.
 
 ## Respect to the masters
 
