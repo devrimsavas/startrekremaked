@@ -1,4 +1,4 @@
-import { Game, SYSTEMS, quadrantName, COURSE_VECTORS, MAX_ENERGY, ENERGY_UNIT } from "../game";
+import { Game, SYSTEMS, quadrantName, COURSE_VECTORS, MAX_ENERGY } from "../game";
 import type { GameEvent, GameState } from "../game";
 import { drawChrome } from "../view/frame";
 import { LAYOUT, roundRect, type Stage } from "../view/stage";
@@ -456,47 +456,129 @@ export class Bridge {
   private drawShields(s: GameState): void {
     const r = LAYOUT.message;
     this.panelBox(r, "SHIELD & ENERGY CONTROL");
-    const shields = Math.floor(s.shields / ENERGY_UNIT);
-    const reserve = Math.floor(s.energy / ENERGY_UNIT);
-    const consumed = Math.max(0, Math.floor((MAX_ENERGY - (s.energy + s.shields)) / ENERGY_UNIT));
-    const bars: [string, number, string][] = [
-      ["SHIELDS", shields, "#6fa8ff"],
-      ["RESERVE", reserve, "#ffcc66"],
-      ["CONSUMED", consumed, "#55617d"],
-    ];
-    const baseY = r.y + r.h - 54;
-    const maxH = r.h - 110;
-    bars.forEach(([label, units, color], i) => {
-      const bx = r.x + 90 + i * 150;
-      const h = Math.min(maxH, (units / 25) * maxH);
-      this.stage.ctx.fillStyle = "#0a1426";
-      this.stage.ctx.fillRect(bx, baseY - maxH, 90, maxH);
-      this.stage.ctx.fillStyle = color;
-      this.stage.ctx.fillRect(bx, baseY - h, 90, h);
-      this.stage.text(bx + 45, baseY + 18, label, MUTED, "12px ui-monospace, monospace", "center");
-      this.stage.text(bx + 45, baseY - h - 8, String(units * 200), WHITE, "700 13px ui-monospace, monospace", "center");
-    });
-    this.stage.text(r.x + r.w - 20, r.y + r.h - 20, "SET SHIELD LEVEL ON THE BAR BELOW", GOLD, "600 13px ui-monospace, monospace", "right");
+    const { ctx } = this.stage;
+    this.stage.text(r.x + 232, r.y + 21, "// POWER DISTRIBUTION MATRIX", "#6f80a6", "10px ui-monospace, monospace", "left");
+
+    const cy = r.y + r.h / 2 + 12;
+    const gauge = (cx: number, rad: number, frac: number, label: string, val: string, col: string): void => {
+      ctx.lineCap = "round";
+      ctx.lineWidth = 11;
+      ctx.strokeStyle = "#13203a";
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0.75 * Math.PI, 0.75 * Math.PI + 1.5 * Math.PI);
+      ctx.stroke();
+      ctx.strokeStyle = col;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0.75 * Math.PI, 0.75 * Math.PI + 1.5 * Math.PI * Math.max(0, Math.min(1, frac)));
+      ctx.stroke();
+      ctx.lineCap = "butt";
+      this.stage.text(cx, cy + 2, val, WHITE, "700 22px ui-monospace, monospace", "center");
+      this.stage.text(cx, cy + 26, label, MUTED, "10px ui-monospace, monospace", "center");
+    };
+
+    gauge(r.x + 150, 66, s.shields / MAX_ENERGY, "SHIELD MATRIX", String(Math.round(s.shields)), "#6fa8ff");
+    gauge(r.x + 362, 66, s.energy / MAX_ENERGY, "RESERVE ENERGY", String(Math.round(s.energy)), "#ffcc66");
+
+    const consumed = Math.max(0, MAX_ENERGY - s.energy - s.shields);
+    const mx = r.x + 504;
+    const mw = r.w - 504 - 24;
+    this.stage.text(mx, cy - 44, "ENERGY CONSUMED", "#8291b4", "10px ui-monospace, monospace", "left");
+    this.stage.text(mx, cy - 16, String(Math.round(consumed)), "#ff7b7b", "700 24px ui-monospace, monospace", "left");
+    const segs = 20;
+    const filled = Math.round((Math.min(consumed, MAX_ENERGY) / MAX_ENERGY) * segs);
+    for (let k = 0; k < segs; k++) {
+      ctx.fillStyle = k < filled ? "#ff7b7b" : "#1b2740";
+      ctx.fillRect(mx + k * (mw / segs), cy, mw / segs - 2, 18);
+    }
+    this.stage.text(mx, cy + 44, `TOTAL CAPACITY ${MAX_ENERGY}`, "#55617d", "9px ui-monospace, monospace", "left");
+
+    this.stage.text(r.x + r.w - 18, r.y + r.h - 12, "SET SHIELD LEVEL BELOW", GOLD, "600 12px ui-monospace, monospace", "right");
   }
 
   private drawDamage(s: GameState): void {
     const r = LAYOUT.message;
     this.panelBox(r, "ENGINEERING — DAMAGE CONTROL");
-    let y = r.y + 54;
-    const colW = (r.w - 40) / 2;
+    const { ctx } = this.stage;
+    this.stage.text(r.x + 268, r.y + 21, "// SUB-SPACE ENERGY DISTRIBUTION", "#6f80a6", "10px ui-monospace, monospace", "left");
+
+    const leftX = r.x + 16;
+    const leftW = 442;
+    const rightX = r.x + 480;
+    const rightW = r.x + r.w - 16 - rightX;
+
+    // power routing legend
+    let y = r.y + 46;
+    this.stage.text(leftX, y + 4, "POWER ROUTING", "#ff9f43", "700 10px ui-monospace, monospace", "left");
+    const pill = (px: number, label: string, sign: string, col: string): void => {
+      ctx.fillStyle = "#13203a";
+      roundRect(ctx, px, y + 12, 128, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = col;
+      roundRect(ctx, px, y + 12, 6, 22, 3);
+      ctx.fill();
+      this.stage.text(px + 14, y + 27, label, WHITE, "700 11px ui-monospace, monospace", "left");
+      this.stage.text(px + 118, y + 27, sign, col, "700 13px ui-monospace, monospace", "right");
+    };
+    pill(leftX + 150, "DIVERT", "+", "#6fd38a");
+    pill(leftX + 300, "BOOST", "-", "#ff7b7b");
+
+    // subsystem allocation
+    y += 48;
+    this.stage.text(leftX, y, "SUBSYSTEM ALLOCATION", "#ff9f43", "700 10px ui-monospace, monospace", "left");
+    y += 10;
+    const rowH = (r.y + r.h - 16 - y) / 8;
     SYSTEMS.forEach((name, i) => {
-      const ok = (s.damage[i] ?? 0) >= 0;
-      const col = i < 4 ? 0 : 1;
-      const row = i % 4;
-      const x = r.x + 20 + col * colW;
-      const yy = y + row * 34;
-      this.stage.ctx.fillStyle = ok ? "#16351f" : "#3a1717";
-      roundRect(this.stage.ctx, x, yy - 16, colW - 20, 26, 6);
-      this.stage.ctx.fill();
-      this.stage.text(x + 10, yy + 2, name, WHITE, "13px ui-monospace, monospace");
-      this.stage.text(x + colW - 32, yy + 2, ok ? "OK" : "DMG", ok ? "#8ad28a" : "#ff7b7b", "700 12px ui-monospace, monospace", "right");
+      const yy = y + i * rowH + rowH / 2;
+      const dmg = s.damage[i] ?? 0;
+      const ok = dmg >= 0;
+      const frac = ok ? 1 : Math.max(0.1, 1 + dmg / 10);
+      ctx.fillStyle = "#0c1526";
+      roundRect(ctx, leftX, yy - rowH / 2 + 3, leftW, rowH - 6, 5);
+      ctx.fill();
+      this.stage.text(leftX + 12, yy + 4, name.toUpperCase(), ok ? "#cdd9f2" : "#ffb0b0", "11px ui-monospace, monospace", "left");
+      const bx = leftX + 192;
+      const bw = leftW - 268;
+      ctx.fillStyle = "#07101f";
+      roundRect(ctx, bx, yy - 5, bw, 10, 3);
+      ctx.fill();
+      ctx.fillStyle = ok ? "#4f9fd6" : "#ff7b7b";
+      roundRect(ctx, bx, yy - 5, Math.max(4, bw * frac), 10, 3);
+      ctx.fill();
+      this.stage.text(leftX + leftW - 12, yy + 4, ok ? "ONLINE" : "DMG", ok ? "#6fd38a" : "#ff7b7b", "700 10px ui-monospace, monospace", "right");
     });
-    this.stage.text(r.x + 20, r.y + r.h - 16, `Energy ${Math.round(s.energy)}  ·  Shields ${Math.round(s.shields)}  ·  SD ${s.stardate.toFixed(1)}`, MUTED, "12px ui-monospace, monospace");
+
+    // right: stardate + energy readouts
+    ctx.fillStyle = "#0c1526";
+    roundRect(ctx, rightX, r.y + 46, rightW, 46, 8);
+    ctx.fill();
+    ctx.strokeStyle = "#1d2d49";
+    ctx.lineWidth = 1;
+    roundRect(ctx, rightX, r.y + 46, rightW, 46, 8);
+    ctx.stroke();
+    this.stage.text(rightX + 14, r.y + 64, "STARDATE", "#6f80a6", "9px ui-monospace, monospace", "left");
+    this.stage.text(rightX + 14, r.y + 84, s.stardate.toFixed(1), "#ffcc66", "700 22px ui-monospace, monospace", "left");
+
+    const readouts: [string, number, string][] = [
+      ["SHIELD MATRIX", s.shields, "#6fa8ff"],
+      ["RESERVE ENERGY", s.energy, "#ffcc66"],
+      ["ENERGY CONSUMED", Math.max(0, MAX_ENERGY - s.energy - s.shields), "#ff7b7b"],
+    ];
+    let ry = r.y + 104;
+    const rh = (r.y + r.h - 16 - ry) / 3;
+    readouts.forEach(([label, val, col]) => {
+      const yy = ry + rh / 2;
+      this.stage.text(rightX + 14, yy - 8, label, "#8291b4", "9px ui-monospace, monospace", "left");
+      this.stage.text(rightX + 14, yy + 16, String(Math.round(val)), col, "700 20px ui-monospace, monospace", "left");
+      const mx = rightX + rightW * 0.46;
+      const mw = rightW * 0.54 - 14;
+      const segs = 12;
+      const filled = Math.round((Math.min(val, MAX_ENERGY) / MAX_ENERGY) * segs);
+      for (let k = 0; k < segs; k++) {
+        ctx.fillStyle = k < filled ? col : "#1b2740";
+        ctx.fillRect(mx + k * (mw / segs), yy - 7, mw / segs - 2, 14);
+      }
+      ry += rh;
+    });
   }
 
   private drawChart(s: GameState, scan: (number | null)[][]): void {
