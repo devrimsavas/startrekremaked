@@ -8,10 +8,10 @@ const PANEL_EDGE = "#1f2c46";
 export function drawChrome(stage: Stage, title: string): void {
   const { ctx } = stage;
 
-  // header (translucent so the cockpit ceiling shows through)
+  // header: a solid bar, separate from the game screen (toolbar lives here)
   const hg = ctx.createLinearGradient(0, 0, 0, LAYOUT.header.h);
-  hg.addColorStop(0, "rgba(10,17,30,0.82)");
-  hg.addColorStop(1, "rgba(7,13,24,0.62)");
+  hg.addColorStop(0, "#0b1424");
+  hg.addColorStop(1, "#060c17");
   ctx.fillStyle = hg;
   ctx.fillRect(LAYOUT.header.x, LAYOUT.header.y, LAYOUT.header.w, LAYOUT.header.h);
   ctx.fillStyle = GOLD;

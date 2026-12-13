@@ -247,19 +247,15 @@ export class Bridge {
 
     const speed = this.warpFx > 0 ? 1.3 : 0.05;
     const v = LAYOUT.viewscreen;
-    // photoreal cockpit frame, scaled so its window aligns with the (large) viewscreen rect
+    // photoreal cockpit frame, zoomed from the centre so both sides crop equally (symmetric, no ugly cut)
     {
       const ctx = this.stage.ctx;
       ctx.fillStyle = "#02040a";
       ctx.fillRect(0, 0, DESIGN.w, DESIGN.h);
-      const fx = 0.147;
-      const fy = 0.258;
-      const fw = 0.544;
-      const dw = v.w / fw;
-      const dh = dw / (2720 / 1530);
-      const dx = v.x - fx * dw;
-      const dy = v.y - fy * dh;
-      ctx.drawImage(this.images.bridge, dx, dy, dw, dh);
+      const Z = 1.22;
+      const dw = DESIGN.w * Z;
+      const dh = DESIGN.h * Z;
+      ctx.drawImage(this.images.bridge, (DESIGN.w - dw) / 2, (DESIGN.h - dh) / 2, dw, dh);
     }
     this.star.update(dt, speed);
     this.star.draw(this.stage.ctx, v, speed);
