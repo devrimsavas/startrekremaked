@@ -256,102 +256,143 @@ export class Bridge {
     const t = performance.now() / 1000;
     const TAU = Math.PI * 2;
 
-    const pad = 34;
-    const gsize = Math.min(r.w - pad - 118, r.h - 48 - 24);
-    const cell = gsize / 8;
-    const gx = r.x + pad;
-    const gy = r.y + 48;
-    const ccx = gx + gsize / 2;
-    const ccy = gy + gsize / 2;
+    const cx = r.x + 152;
+    const cy = r.y + 160;
+    const R = 114;
+    const G = R * 1.4;
+    const cell = G / 8;
+    const gx0 = cx - G / 2;
+    const gy0 = cy - G / 2;
 
-    // distinct deep-blue scope field with a glowing frame
-    const field = ctx.createLinearGradient(gx, gy, gx, gy + gsize);
-    field.addColorStop(0, "#0a2140");
-    field.addColorStop(1, "#061020");
-    ctx.fillStyle = field;
-    roundRect(ctx, gx - 6, gy - 6, gsize + 12, gsize + 12, 10);
+    // circular scope field + glowing rim
+    const disc = ctx.createRadialGradient(cx, cy, 6, cx, cy, R);
+    disc.addColorStop(0, "#0b2444");
+    disc.addColorStop(1, "#050d18");
+    ctx.fillStyle = disc;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = "rgba(90,200,255,0.5)";
-    ctx.lineWidth = 2;
-    roundRect(ctx, gx - 6, gy - 6, gsize + 12, gsize + 12, 10);
-    ctx.stroke();
 
-    // coordinate labels (1-8)
+    // coordinate ticks around the dial (1-8)
     for (let i = 1; i <= 8; i++) {
-      this.stage.text(gx + (i - 0.5) * cell, gy - 11, String(i), "#6fd0ff", "700 11px ui-monospace, monospace", "center");
-      this.stage.text(gx - 16, gy + (i - 0.5) * cell + 4, String(i), "#6fd0ff", "700 11px ui-monospace, monospace", "center");
+      const gx = gx0 + (i - 0.5) * cell;
+      const gy = gy0 + (i - 0.5) * cell;
+      this.stage.text(gx, cy - R - 6, String(i), "#6fd0ff", "700 10px ui-monospace, monospace", "center");
+      this.stage.text(gx, cy + R + 15, String(i), "#3f5f85", "9px ui-monospace, monospace", "center");
+      this.stage.text(cx - R - 11, gy + 4, String(i), "#6fd0ff", "700 10px ui-monospace, monospace", "center");
     }
 
-    // everything inside the grid is clipped to the rounded field
     ctx.save();
-    roundRect(ctx, gx - 4, gy - 4, gsize + 8, gsize + 8, 8);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, TAU);
     ctx.clip();
 
-    // glowing grid lines
-    ctx.shadowColor = "rgba(90,200,255,0.5)";
-    ctx.shadowBlur = 4;
-    ctx.strokeStyle = "rgba(90,200,255,0.32)";
+    // faint square grid inside the dial
+    ctx.strokeStyle = "rgba(90,200,255,0.08)";
     ctx.lineWidth = 1;
     for (let i = 0; i <= 8; i++) {
       ctx.beginPath();
-      ctx.moveTo(gx + i * cell, gy);
-      ctx.lineTo(gx + i * cell, gy + gsize);
-      ctx.moveTo(gx, gy + i * cell);
-      ctx.lineTo(gx + gsize, gy + i * cell);
+      ctx.moveTo(gx0 + i * cell, gy0);
+      ctx.lineTo(gx0 + i * cell, gy0 + G);
+      ctx.moveTo(gx0, gy0 + i * cell);
+      ctx.lineTo(gx0 + G, gy0 + i * cell);
       ctx.stroke();
     }
-    ctx.shadowBlur = 0;
-
-    // rotating radar sweep
+    // concentric rings + spokes
+    for (const f of [0.4, 0.7, 1]) {
+      ctx.strokeStyle = "rgba(120,200,255,0.2)";
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * f, 0, TAU);
+      ctx.stroke();
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU;
+      ctx.strokeStyle = "rgba(120,200,255,0.1)";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+      ctx.stroke();
+    }
+    // rotating sweep
     const sweep = (t * 0.8) % TAU;
     ctx.beginPath();
-    ctx.moveTo(ccx, ccy);
-    ctx.arc(ccx, ccy, gsize, sweep - 0.45, sweep);
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, R, sweep - 0.5, sweep);
     ctx.closePath();
-    const wedge = ctx.createRadialGradient(ccx, ccy, 0, ccx, ccy, gsize);
-    wedge.addColorStop(0, "rgba(110,220,255,0.14)");
+    const wedge = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+    wedge.addColorStop(0, "rgba(110,220,255,0.16)");
     wedge.addColorStop(1, "rgba(110,220,255,0)");
     ctx.fillStyle = wedge;
     ctx.fill();
-    ctx.strokeStyle = "rgba(150,235,255,0.35)";
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = "rgba(150,235,255,0.4)";
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.moveTo(ccx, ccy);
-    ctx.lineTo(ccx + Math.cos(sweep) * gsize, ccy + Math.sin(sweep) * gsize);
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(sweep) * R, cy + Math.sin(sweep) * R);
     ctx.stroke();
 
-    // contacts: identity reads from the shape, reticle for hostiles, ring for own ship
+    // contacts with reticles (identity reads from shape + reticle)
+    const reticle = (x: number, y: number, sz: number, col: string): void => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.4;
+      const c = sz * 0.45;
+      const corners: ReadonlyArray<[number, number]> = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      for (const [sx, sy] of corners) {
+        ctx.beginPath();
+        ctx.moveTo(x + sx * sz - sx * c, y + sy * sz);
+        ctx.lineTo(x + sx * sz, y + sy * sz);
+        ctx.lineTo(x + sx * sz, y + sy * sz - sy * c);
+        ctx.stroke();
+      }
+    };
     const map: Record<string, ObjectKind | undefined> = { ship: "enterprise", enemy: "enemy", starbase: "starbase", star: "star", planet: "planet" };
     for (let row = 1; row <= 8; row++) {
       for (let col = 1; col <= 8; col++) {
         const kind = map[s.sectors[row - 1]?.[col - 1] ?? ""];
         if (!kind) continue;
-        const x = gx + (col - 0.5) * cell;
-        const y = gy + (row - 0.5) * cell;
-        if (kind === "enemy") {
-          ctx.strokeStyle = "#ff7b7b";
-          ctx.lineWidth = 1.3;
-          ctx.strokeRect(x - cell * 0.42, y - cell * 0.42, cell * 0.84, cell * 0.84);
-        } else if (kind === "enterprise") {
-          ctx.strokeStyle = "rgba(120,220,255,0.7)";
-          ctx.lineWidth = 1.3;
+        const x = gx0 + (col - 0.5) * cell;
+        const y = gy0 + (row - 0.5) * cell;
+        if (kind === "enemy") reticle(x, y, cell * 0.5, "#ff7b7b");
+        else if (kind === "starbase") reticle(x, y, cell * 0.5, "#ffcc66");
+        else if (kind === "enterprise") {
+          ctx.strokeStyle = "rgba(120,220,255,0.8)";
+          ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.arc(x, y, cell * 0.52, 0, TAU);
+          ctx.arc(x, y, cell * 0.5, 0, TAU);
           ctx.stroke();
-        }
-        drawObject(ctx, x, y, cell * 0.42, kind);
+        } else reticle(x, y, cell * 0.5, "rgba(120,220,160,0.7)");
+        drawObject(ctx, x, y, cell * 0.4, kind);
       }
     }
     ctx.restore();
 
-    // right-hand readout column
-    const x0 = gx + gsize + 18;
-    this.stage.text(x0, gy + 4, "TACTICAL GRID", "#6fd0ff", "700 10px ui-monospace, monospace", "left");
-    this.stage.text(x0, gy + 19, "// SCAN ACTIVE", "#4a6a90", "9px ui-monospace, monospace", "left");
-    this.stage.text(x0, gy + 48, quadrantName(s.quadrant.row, s.quadrant.col).trim(), CYAN, "13px ui-monospace, monospace", "left");
-    this.stage.text(x0, gy + 66, `Sector ${s.sector.col},${s.sector.row}`, MUTED, "11px ui-monospace, monospace", "left");
-    this.stage.text(x0, gy + 98, "HOSTILES HERE", MUTED, "9px ui-monospace, monospace", "left");
-    this.stage.text(x0, gy + 116, String(s.enemiesHere), s.enemiesHere > 0 ? "#ff7b7b" : "#6fd38a", "700 18px ui-monospace, monospace", "left");
+    // right-hand scan readout box
+    const bx = r.x + r.w - 128;
+    const bw = 120;
+    const by = r.y + 150;
+    const bh = 128;
+    ctx.fillStyle = "#0c1526";
+    roundRect(ctx, bx, by, bw, bh, 7);
+    ctx.fill();
+    ctx.strokeStyle = "#1d2d49";
+    ctx.lineWidth = 1;
+    roundRect(ctx, bx, by, bw, bh, 7);
+    ctx.stroke();
+    this.stage.text(bx + 10, by + 18, `SECTOR ${s.sector.col},${s.sector.row}`, "#6fd0ff", "700 11px ui-monospace, monospace", "left");
+    this.stage.text(bx + 10, by + 32, "// LOCAL SCAN ACTIVE", "#4a6a90", "8px ui-monospace, monospace", "left");
+    const lines: [string, string][] = [
+      ["RANGE", "5,000 KM"],
+      ["RESOLUTION", "HIGH"],
+      ["FREQ", "S-BAND 4"],
+      ["CLASS", quadrantName(s.quadrant.row, s.quadrant.col).trim()],
+      ["HOSTILES", String(s.enemiesHere)],
+    ];
+    let ly = by + 52;
+    for (const [k, v] of lines) {
+      this.stage.text(bx + 10, ly, k, "#55617d", "8px ui-monospace, monospace", "left");
+      this.stage.text(bx + bw - 10, ly, v, k === "HOSTILES" && s.enemiesHere > 0 ? "#ff7b7b" : "#cdd9f2", "700 9px ui-monospace, monospace", "right");
+      ly += 15;
+    }
   }
 
   // ---- the main command panel (changes per command)
