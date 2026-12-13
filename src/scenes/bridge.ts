@@ -245,25 +245,39 @@ export class Bridge {
     return sel === 10 ? 0 : sel;
   }
 
-  /** The eight compass heading targets, matching the rosette drawn in drawNav. */
-  private compassHotspots(): { x: number; y: number; r: number; slot: number }[] {
+  /** 8x8 tactical grid geometry + the Enterprise's plotted position on it. */
+  private navGridGeom(): { gx0: number; gy0: number; size: number; cell: number; sx: number; sy: number } {
     const r = LAYOUT.message;
-    const cx = r.x + 150;
-    const cy = r.y + r.h / 2 + 10;
-    const spread = 78;
+    const size = 176;
+    const gx0 = r.x + 24;
+    const gy0 = r.y + 20;
+    const cell = size / 8;
+    const s = this.s;
+    const sx = gx0 + (s.sector.col - 0.5) * cell;
+    const sy = gy0 + (s.sector.row - 0.5) * cell;
+    return { gx0, gy0, size, cell, sx, sy };
+  }
+
+  /** Heading nodes radiating from the ship on the grid (clamped inside it). */
+  private compassHotspots(): { x: number; y: number; r: number; slot: number }[] {
+    const g = this.navGridGeom();
+    const lo = { x: g.gx0 + g.cell * 0.55, y: g.gy0 + g.cell * 0.55 };
+    const hi = { x: g.gx0 + g.size - g.cell * 0.55, y: g.gy0 + g.size - g.cell * 0.55 };
     return Array.from({ length: 8 }, (_, i) => {
       const vec = COURSE_VECTORS[i]!;
-      return { x: cx + vec[1] * spread, y: cy + vec[0] * spread, r: 19, slot: i + 1 };
+      const nx = Math.max(lo.x, Math.min(hi.x, g.sx + vec[1] * g.cell * 2.3));
+      const ny = Math.max(lo.y, Math.min(hi.y, g.sy + vec[0] * g.cell * 2.3));
+      return { x: nx, y: ny, r: 14, slot: i + 1 };
     });
   }
 
-  /** The eight distance chips, matching the strip drawn in drawNav. */
+  /** Distance chips in the readout column (set after a heading is chosen). */
   private distanceHotspots(): { x: number; y: number; r: number; slot: number }[] {
     const r = LAYOUT.message;
-    const x0 = r.x + 330;
-    const gap = 52;
-    const y = r.y + r.h - 32;
-    return Array.from({ length: 8 }, (_, i) => ({ x: x0 + i * gap, y, r: 18, slot: i + 1 }));
+    const x0 = r.x + 262;
+    const gap = 46;
+    const y = r.y + r.h - 26;
+    return Array.from({ length: 8 }, (_, i) => ({ x: x0 + i * gap, y, r: 16, slot: i + 1 }));
   }
 
   private async pickLabels(labels: string[]): Promise<number> {
@@ -323,10 +337,10 @@ export class Bridge {
       ctx.beginPath();
       ctx.rect(0, LAYOUT.header.h, DESIGN.w, LAYOUT.srs.y - LAYOUT.header.h);
       ctx.clip();
-      const Z = 1.22;
-      const dw = DESIGN.w * Z;
-      const dh = DESIGN.h * Z;
-      ctx.drawImage(this.images.bridge, (DESIGN.w - dw) / 2, (DESIGN.h - dh) / 2, dw, dh);
+      // Full-width framing that shows the window AND the console desks below it
+      // (dy lifts the image so the window sits just under the header and the
+      // desks fill down to the panels).
+      ctx.drawImage(this.images.bridge, 0, -142, DESIGN.w, DESIGN.h);
       ctx.restore();
     }
     // Viewscreen content (starfield + subject) — the ONLY thing the ZOOM control
@@ -401,9 +415,9 @@ export class Bridge {
     const t = performance.now() / 1000;
     const TAU = Math.PI * 2;
 
-    const cx = r.x + 152;
-    const cy = r.y + 160;
-    const R = 114;
+    const cx = r.x + 122;
+    const cy = r.y + 118;
+    const R = 76;
     const G = R * 1.4;
     const cell = G / 8;
     const gx0 = cx - G / 2;
@@ -422,9 +436,9 @@ export class Bridge {
     for (let i = 1; i <= 8; i++) {
       const gx = gx0 + (i - 0.5) * cell;
       const gy = gy0 + (i - 0.5) * cell;
-      this.stage.text(gx, cy - R - 6, String(i), "#6fd0ff", "700 10px ui-monospace, monospace", "center");
-      this.stage.text(gx, cy + R + 15, String(i), "#3f5f85", "9px ui-monospace, monospace", "center");
-      this.stage.text(cx - R - 11, gy + 4, String(i), "#6fd0ff", "700 10px ui-monospace, monospace", "center");
+      this.stage.text(gx, cy - R - 5, String(i), "#6fd0ff", "700 9px ui-monospace, monospace", "center");
+      this.stage.text(gx, cy + R + 12, String(i), "#3f5f85", "8px ui-monospace, monospace", "center");
+      this.stage.text(cx - R - 10, gy + 4, String(i), "#6fd0ff", "700 9px ui-monospace, monospace", "center");
     }
 
     ctx.save();
@@ -512,10 +526,10 @@ export class Bridge {
     ctx.restore();
 
     // right-hand scan readout box
-    const bx = r.x + r.w - 128;
-    const bw = 120;
-    const by = r.y + 150;
-    const bh = 128;
+    const bx = r.x + r.w - 134;
+    const bw = 126;
+    const by = r.y + 40;
+    const bh = r.y + r.h - 12 - by;
     ctx.fillStyle = "#0c1526";
     roundRect(ctx, bx, by, bw, bh, 7);
     ctx.fill();
@@ -532,11 +546,11 @@ export class Bridge {
       ["CLASS", quadrantName(s.quadrant.row, s.quadrant.col).trim()],
       ["HOSTILES", String(s.enemiesHere)],
     ];
-    let ly = by + 52;
+    let ly = by + 54;
     for (const [k, v] of lines) {
       this.stage.text(bx + 10, ly, k, "#55617d", "8px ui-monospace, monospace", "left");
       this.stage.text(bx + bw - 10, ly, v, k === "HOSTILES" && s.enemiesHere > 0 ? "#ff7b7b" : "#cdd9f2", "700 9px ui-monospace, monospace", "right");
-      ly += 15;
+      ly += 18;
     }
   }
 
@@ -690,44 +704,89 @@ export class Bridge {
     });
   }
 
-  /** Navigation / weapons course: a compass rosette with the eight course directions. */
+  /** Navigation: an 8x8 tactical sensor grid with the Enterprise and a plotted course vector. */
   private drawNav(s: GameState, p: Extract<Panel, { kind: "nav" }>): void {
     const r = LAYOUT.message;
     this.panelBox(r, p.mode === "torpedo" ? "TORPEDO TARGETING" : "NAVIGATION");
     const { ctx } = this.stage;
-    const cx = r.x + 150;
-    const cy = r.y + r.h / 2 + 10;
-    const spread = 78;
-    // center (Enterprise)
-    drawObject(ctx, cx, cy, 16, "enterprise");
-    for (let c = 1; c <= 8; c++) {
-      const vec = COURSE_VECTORS[c - 1]!;
-      const dx = vec[1];
-      const dy = vec[0];
-      const px = cx + dx * spread;
-      const py = cy + dy * spread;
-      const selected = p.course === c;
-      // arrow
-      ctx.strokeStyle = selected ? GOLD : "#3a4d74";
-      ctx.lineWidth = selected ? 3 : 2;
+    this.stage.text(r.x + 150, r.y + 21, `// TACTICAL SENSOR GRID — SECTOR ${s.quadrant.col},${s.quadrant.row}`, "#6f80a6", "10px ui-monospace, monospace", "left");
+
+    const g = this.navGridGeom();
+    // grid field
+    ctx.fillStyle = "#07101f";
+    roundRect(ctx, g.gx0 - 4, g.gy0 - 4, g.size + 8, g.size + 8, 6);
+    ctx.fill();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.gx0, g.gy0, g.size, g.size);
+    ctx.clip();
+    ctx.strokeStyle = "rgba(90,160,255,0.14)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 8; i++) {
       ctx.beginPath();
-      ctx.moveTo(cx + dx * 26, cy + dy * 26);
-      ctx.lineTo(px - dx * 20, py - dy * 20);
+      ctx.moveTo(g.gx0 + i * g.cell, g.gy0);
+      ctx.lineTo(g.gx0 + i * g.cell, g.gy0 + g.size);
+      ctx.moveTo(g.gx0, g.gy0 + i * g.cell);
+      ctx.lineTo(g.gx0 + g.size, g.gy0 + i * g.cell);
       ctx.stroke();
-      // number chip
-      ctx.fillStyle = selected ? GOLD : "#16233f";
-      ctx.beginPath();
-      ctx.arc(px, py, 15, 0, Math.PI * 2);
-      ctx.fill();
-      this.stage.text(px, py + 5, String(c), selected ? "#1a0f05" : CYAN, "700 15px ui-monospace, monospace", "center");
     }
-    // readouts (compact, no overlap)
-    const rx = r.x + 300;
-    let ry = r.y + 48;
+    // contacts from the short-range picture
+    const map: Record<string, ObjectKind | undefined> = { ship: "enterprise", enemy: "enemy", starbase: "starbase", star: "star", planet: "planet" };
+    for (let row = 1; row <= 8; row++) {
+      for (let col = 1; col <= 8; col++) {
+        const kind = map[s.sectors[row - 1]?.[col - 1] ?? ""];
+        if (!kind || kind === "enterprise") continue;
+        drawObject(ctx, g.gx0 + (col - 0.5) * g.cell, g.gy0 + (row - 0.5) * g.cell, g.cell * 0.34, kind);
+      }
+    }
+    // plotted heading vector (distance phase) or heading nodes (course phase)
+    if (p.course !== null) {
+      const vec = COURSE_VECTORS[p.course - 1]!;
+      const len = g.size;
+      const ex = g.sx + vec[1] * len;
+      const ey = g.sy + vec[0] * len;
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(g.sx, g.sy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+
+    // heading nodes (course phase) — drawn after clip so they can sit on the edge
+    if (p.course === null) {
+      const nodes = this.compassHotspots();
+      nodes.forEach((n, i) => {
+        ctx.strokeStyle = "#3a4d74";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(g.sx, g.sy);
+        ctx.lineTo(n.x, n.y);
+        ctx.stroke();
+        ctx.fillStyle = "#16233f";
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#2f4a70";
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+        ctx.stroke();
+        this.stage.text(n.x, n.y + 5, String(i + 1), CYAN, "700 13px ui-monospace, monospace", "center");
+      });
+    }
+    // Enterprise on top
+    drawObject(ctx, g.sx, g.sy, g.cell * 0.5, "enterprise");
+
+    // readouts column
+    const rx = r.x + 262;
+    let ry = r.y + 46;
     const line = (label: string, val: string, color = WHITE): void => {
-      this.stage.text(rx, ry, label, MUTED, "12px ui-monospace, monospace");
-      this.stage.text(rx + 190, ry, val, color, "700 14px ui-monospace, monospace");
-      ry += 24;
+      this.stage.text(rx, ry, label, MUTED, "11px ui-monospace, monospace");
+      this.stage.text(rx + 300, ry, val, color, "700 14px ui-monospace, monospace", "right");
+      ry += 22;
     };
     line(p.mode === "torpedo" ? "TORPEDO COURSE" : "HEADING VECTOR", p.course ? String(p.course) : "— —", p.course ? GOLD : MUTED);
     if (p.mode !== "torpedo") line("RANGE / SCALE", p.unit, CYAN);
@@ -735,8 +794,8 @@ export class Bridge {
     line("MISSION DEADLINE", s.deadline.toFixed(1), "#ffcc66");
     line("CURRENT POSITION", `Q ${s.quadrant.col},${s.quadrant.row} · S ${s.sector.col},${s.sector.row}`, CYAN);
 
-    // Active control: a heading hint during course pick, or a distance chip strip.
-    this.stage.text(rx, r.y + r.h - 70, p.prompt, GOLD, "600 13px ui-monospace, monospace");
+    // active control
+    this.stage.text(rx, r.y + r.h - 52, p.prompt, GOLD, "600 13px ui-monospace, monospace");
     if (p.course !== null && p.mode !== "torpedo") {
       const chips = this.distanceHotspots();
       chips.forEach((c, i) => {
@@ -749,10 +808,10 @@ export class Bridge {
         ctx.beginPath();
         ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
         ctx.stroke();
-        this.stage.text(c.x, c.y + 5, String(i + 1), CYAN, "700 14px ui-monospace, monospace", "center");
+        this.stage.text(c.x, c.y + 5, String(i + 1), CYAN, "700 13px ui-monospace, monospace", "center");
       });
     }
-    this.stage.text(cx, r.y + r.h - 12, p.course === null ? "TAP A HEADING  ·  OR PRESS 1-8" : "TAP A DISTANCE  ·  OR PRESS 1-8", MUTED, "11px ui-monospace, monospace", "center");
+    this.stage.text(g.gx0 + g.size / 2, r.y + r.h - 8, p.course === null ? "TAP A HEADING · 1-8" : "TAP A DISTANCE · 1-8", MUTED, "10px ui-monospace, monospace", "center");
   }
 
   /** Fixed positions of the two shield control knobs (shared by input + draw). */
@@ -857,10 +916,10 @@ export class Bridge {
   /** Fixed positions of the DIVERT / BOOST action buttons (shared by input + draw). */
   private damageButtons(): { divert: { x: number; y: number; r: number }; boost: { x: number; y: number; r: number } } {
     const r = LAYOUT.message;
-    const y = r.y + 94;
+    const y = r.y + 76;
     return {
-      divert: { x: r.x + 76, y, r: 28 },
-      boost: { x: r.x + 258, y, r: 28 },
+      divert: { x: r.x + 74, y, r: 23 },
+      boost: { x: r.x + 250, y, r: 23 },
     };
   }
 
@@ -876,7 +935,7 @@ export class Bridge {
     const rightW = r.x + r.w - 16 - rightX;
 
     // POWER ROUTING CONTROL — two live action buttons (clickable + keys 1/2)
-    this.stage.text(leftX, r.y + 44, "POWER ROUTING CONTROL", "#ff9f43", "700 10px ui-monospace, monospace", "left");
+    this.stage.text(leftX, r.y + 40, "POWER ROUTING CONTROL", "#ff9f43", "700 10px ui-monospace, monospace", "left");
     const btns = this.damageButtons();
     const actionBtn = (c: { x: number; y: number; r: number }, glyph: string, title: string, sub: string, col: string): void => {
       const kg = ctx.createRadialGradient(c.x - 6, c.y - 8, 3, c.x, c.y, c.r);
@@ -891,18 +950,18 @@ export class Bridge {
       ctx.beginPath();
       ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
       ctx.stroke();
-      this.stage.text(c.x, c.y + 8, glyph, col, "800 22px ui-monospace, monospace", "center");
-      this.stage.text(c.x + c.r + 12, c.y - 2, title, col, "700 12px ui-monospace, monospace", "left");
-      this.stage.text(c.x + c.r + 12, c.y + 14, sub, MUTED, "9px ui-monospace, monospace", "left");
+      this.stage.text(c.x, c.y + 7, glyph, col, "800 18px ui-monospace, monospace", "center");
+      this.stage.text(c.x + c.r + 10, c.y - 2, title, col, "700 12px ui-monospace, monospace", "left");
+      this.stage.text(c.x + c.r + 10, c.y + 13, sub, MUTED, "9px ui-monospace, monospace", "left");
     };
     actionBtn(btns.divert, "→", "DIVERT [1]", "+250 NRG", "#6fd38a");
     actionBtn(btns.boost, "←", "BOOST [2]", "repair −500", "#ffb07b");
 
     // SUBSYSTEM ALLOCATION
-    this.stage.text(leftX, r.y + 134, "SUBSYSTEM ALLOCATION", "#ff9f43", "700 10px ui-monospace, monospace", "left");
+    this.stage.text(leftX, r.y + 108, "SUBSYSTEM ALLOCATION", "#ff9f43", "700 10px ui-monospace, monospace", "left");
     const names = ["SHIELDS", "L.R. SENSORS", "DAMAGE CONTROL", "PHOTON TORPEDO", "WARP DRIVE", "S.R. SENSORS", "COMPUTER CORE", "PHASERS"];
-    const top = r.y + 146;
-    const rowH = (r.y + r.h - 14 - top) / 4;
+    const top = r.y + 116;
+    const rowH = (r.y + r.h - 8 - top) / 4;
     const colW = (leftW - 20) / 2;
     for (let i = 0; i < 8; i++) {
       const col = i < 4 ? 0 : 1;
@@ -936,35 +995,35 @@ export class Bridge {
       this.stage.text(cx + colW - 8, cy + 4, ok ? "ONLINE" : "DMG", ok ? "#6fd38a" : "#ff7b7b", "700 9px ui-monospace, monospace", "right");
     }
 
-    // right column: STARDATE + big energy readouts
+    // right column: STARDATE + energy readouts (compact)
     ctx.fillStyle = "#0c1526";
-    roundRect(ctx, rightX, r.y + 44, rightW, 44, 8);
+    roundRect(ctx, rightX, r.y + 40, rightW, 34, 8);
     ctx.fill();
     ctx.strokeStyle = "#1d2d49";
     ctx.lineWidth = 1;
-    roundRect(ctx, rightX, r.y + 44, rightW, 44, 8);
+    roundRect(ctx, rightX, r.y + 40, rightW, 34, 8);
     ctx.stroke();
-    this.stage.text(rightX + 14, r.y + 62, "STARDATE", "#6fd0ff", "9px ui-monospace, monospace", "left");
-    this.stage.text(rightX + rightW - 14, r.y + 80, s.stardate.toFixed(1), "#ffcc66", "700 24px ui-monospace, monospace", "right");
+    this.stage.text(rightX + 14, r.y + 56, "STARDATE", "#6fd0ff", "9px ui-monospace, monospace", "left");
+    this.stage.text(rightX + rightW - 14, r.y + 66, s.stardate.toFixed(1), "#ffcc66", "700 20px ui-monospace, monospace", "right");
 
     const readouts: [string, number, string][] = [
       ["SHIELD MATRIX", s.shields, "#6fa8ff"],
       ["RESERVE ENERGY", s.energy, "#ffcc66"],
       ["ENERGY CONSUMED", Math.max(0, MAX_ENERGY - s.energy - s.shields), "#ff7b7b"],
     ];
-    let ry = r.y + 100;
-    const rh = (r.y + r.h - 14 - ry) / 3;
+    let ry = r.y + 82;
+    const rh = (r.y + r.h - 8 - ry) / 3;
     for (const [label, val, col] of readouts) {
       const yy = ry + rh / 2;
-      this.stage.text(rightX + 12, yy - 10, label, "#8291b4", "9px ui-monospace, monospace", "left");
-      this.stage.text(rightX + 12, yy + 18, String(Math.round(val)), col, "700 26px ui-monospace, monospace", "left");
+      this.stage.text(rightX + 12, yy - 6, label, "#8291b4", "9px ui-monospace, monospace", "left");
+      this.stage.text(rightX + 12, yy + 16, String(Math.round(val)), col, "700 20px ui-monospace, monospace", "left");
       const segs = 14;
-      const mx = rightX + 128;
-      const mw = rightW - 140;
+      const mx = rightX + 120;
+      const mw = rightW - 132;
       const filled = Math.round((Math.min(val, MAX_ENERGY) / MAX_ENERGY) * segs);
       for (let k = 0; k < segs; k++) {
         ctx.fillStyle = k < filled ? col : "#1b2740";
-        ctx.fillRect(mx + k * (mw / segs), yy - 2, mw / segs - 2, 14);
+        ctx.fillRect(mx + k * (mw / segs), yy + 2, mw / segs - 2, 12);
       }
       ry += rh;
     }
