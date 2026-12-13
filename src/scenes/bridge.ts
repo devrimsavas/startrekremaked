@@ -744,14 +744,14 @@ export class Bridge {
     if (p.course !== null) {
       const vec = COURSE_VECTORS[p.course - 1]!;
       const len = g.size;
-      const ex = g.sx + vec[1] * len;
-      const ey = g.sy + vec[0] * len;
+      const hx = g.gx0 + g.size / 2;
+      const hy = g.gy0 + g.size / 2;
       ctx.strokeStyle = GOLD;
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 5]);
       ctx.beginPath();
-      ctx.moveTo(g.sx, g.sy);
-      ctx.lineTo(ex, ey);
+      ctx.moveTo(hx, hy);
+      ctx.lineTo(hx + vec[1] * len, hy + vec[0] * len);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -780,8 +780,8 @@ export class Bridge {
         this.stage.text(n.x, n.y + 5, String(i + 1), CYAN, "700 13px ui-monospace, monospace", "center");
       });
     }
-    // Enterprise on top
-    drawObject(ctx, g.sx, g.sy, g.cell * 0.5, "enterprise");
+    // Enterprise at the centre of the compass so headings radiate around it
+    drawObject(ctx, g.gx0 + g.size / 2, g.gy0 + g.size / 2, g.cell * 0.6, "enterprise");
 
     // readouts column
     const rx = r.x + 262;
